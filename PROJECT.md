@@ -1,23 +1,23 @@
-# PROJECT.md · 三笙AI 生图工作台 mask-editor（Next.js 底座 + 局部编辑）
+# PROJECT.md · mask-editor · 三笙AI 生图工作台（Next.js + 局部编辑）
 
 > 这是一份**持续更新的活文档**。目标是让任何人（或任何一次新的 AI 会话）只读这一份文档，就能理解整个项目的运作逻辑。
 >
-> **维护约定**：改动了 `src/`、`config/`、`scripts/`、渠道配置或环境变量等影响项目行为的内容，必须在同一次改动中同步更新本文档对应章节，并在文末「最近更新」区追加一行。纯文案/样式微调不强制。
+> **维护约定**：改动了 `src/server/`、`src/app/` 下的 API 路由、`src/components/MaskStudio/`、`src/App.tsx`、`scripts/`、渠道配置或环境变量含义等影响项目行为的内容，必须在同一次改动中同步更新本文档对应章节，并在文末「最近更新」区追加一行。纯文案/样式微调不强制。
 >
-> 2026-07-17 重大变更：项目底座由「原生 Node/Express + 静态页」切换为 Next.js 16 + React 19 + TypeScript（原「生图通用demo」上移为主项目）。旧版全部代码与旧版 PROJECT.md 归档于 `legacy/`，不参与运行。
+> 2026-07-20：项目品牌与业务标识统一改为 `mask-editor`；原从「产品重拍」demo 保留下来的创作台 Prompt 辅助体系（配置化的提示词模板/选项库/AI 整段分析/后台 Prompt 编辑器）已整体下线，创作台改为纯粹的「用户提示词原文 → 生图」路径。旧版 Express + 静态页归档（`legacy/`）已彻底删除，不再保留。
 
 ---
 
 ## 1. 项目是什么
 
-一个 Next.js 单进程应用（品牌：三笙AI），包含三大块：
+一个 Next.js 单进程应用，包含三大块：
 
-1. **AI 创作工作台**（首页 `App.tsx`）：文生图/参考图生图，多模型并行、结果对比、生成记录。
-2. **局部编辑**（首页侧栏「局部重绘」视图，`src/components/MaskStudio/`）：**顶部按模型切换 Tab**，不同模型编辑方式完全不同，不共用一套交互：
+1. **AI 创作台**（首页 `App.tsx`，「创作」视图）：文生图 / 参考图生图，多模型并行、结果对比、生成记录。提交的提示词就是最终发给模型的文本，服务端不做任何拼接、不内置任何业务提示词。
+2. **局部编辑**（首页「局部编辑」视图，`src/components/MaskStudio/`）：**顶部按模型切换 Tab**，不同模型编辑方式完全不同，不共用一套交互：
    - `image2` → **画笔涂抹蒙版**（`MaskPaintPanel.tsx`）：上传图片 → 画笔涂抹 → 提示词原文直发 → 服务端强制合成，**Mask 之外的像素保证逐字节零改动**；蒙版原生转发给模型做编辑引导（GPT-Image-2 支持 `mask` 参数）。
    - `banana2` / `banana2pro` → **多颜色区域标注**（`RegionAnnotationPanel.tsx` + `regionAnnotation.ts`）：多个区域各标一种颜色，分别配置移除/替换要求，模型同时参考原图与彩色标注图，服务端再按标注生成的 Mask 做严格合成。
    - `seedream5pro` → **点选 / 框选交互编辑**（`PointBoxPanel.tsx`）：点击或拖框选定编辑位置，坐标归一化（0~999）后拼进 Prompt 文本（`<point>x y</point>` / `<bbox>x1 y1 x2 y2</bbox>`），无蒙版图片、无本地强制合成，完全靠模型自身理解坐标语义。
-3. **SSAdmin 运营后台**（`/SSAdmin`）：渠道、模型、定价/积分、Prompt、日志、任务管理，全部持久化在 `data/` 下的 JSON。
+3. **SSAdmin 运营后台**（`/SSAdmin`）：模型渠道配置、前端模型展示配置、成本/积分配置、任务队列、API 日志、全局设置，全部持久化在 `data/` 下的 JSON。
 
 数据流（画笔蒙版模式，image2/banana2/banana2pro）：
 
@@ -44,15 +44,7 @@
 
 ## 2. 快速运行
 
-```bash
-npm install
-# .env 已含各渠道 Key（变量名见 .env.example）
-npm run dev        # http://localhost:6767
-npm run test:mask  # Mask 管线像素级回归（纯本地，不发请求）
-npm run typecheck && npm run build
-```
-
-SSAdmin 本地登录：账号/密码见 `.env` 的 `SSADMIN_USER` / `SSADMIN_PASSWORD`。
+见 `README.md`「快速开始」。核心命令：`npm run dev`（http://localhost:6767）、`npm run test:mask`（蒙版管线像素级回归，纯本地）、`npm run typecheck && npm run build`。
 
 ## 3. 目录结构
 
@@ -61,7 +53,7 @@ src/
   App.tsx                    主工作台（创作/局部编辑/生成记录 三视图）
   components/MaskStudio/     局部编辑工作台（顶部模型 Tab 外壳 + 三套编辑面板）
     index.tsx                  Tab 外壳：按 activeModel 选择渲染哪个面板
-    MaskPaintPanel.tsx          画笔蒙版面板（仅 image2，自 legacy public/app.js 移植）
+    MaskPaintPanel.tsx          画笔蒙版面板（仅 image2）
     RegionAnnotationPanel.tsx   多颜色区域标注面板（banana2/banana2pro）
     regionAnnotation.ts         区域标注相关辅助逻辑
     PointBoxPanel.tsx           点选/框选面板（seedream5pro，坐标拼进 Prompt）
@@ -71,21 +63,19 @@ src/
     api/frontend-config      前端可用模型配置（后台驱动）
     api/records[/id]         生成记录
     api/uploads/reference    参考图直传 COS
-    api/prompts/*            提示词目录/预览（产品重拍体系保留）
     api/ssadmin/*            后台接口（登录态 Cookie 保护）
-    SSAdmin/                 运营后台页面
+    SSAdmin/                 运营后台页面（概览/渠道/模型/成本/任务/日志/设置）
   server/
     taskStore.ts             任务队列 + 生图编排 + Mask 管线接入点
     mask/banana2Mask.ts      Mask 强制合成管线（prepare/finalize，像素级回归覆盖）
+    standaloneApiConfig.ts   任务基础配置（分辨率档位、文件规则、TTL、JSON 配置文件读取）
     config|models|pricing|logging|auth|tasks  后台配置/日志/鉴权体系
     cos.ts                   腾讯云 COS 上传
   services/
     geminiApi.ts             服务端多渠道上游调用（仅服务端运行）
     taskApi.ts               前端任务提交/轮询封装（含 maskBase64 字段）
-config/prompts/              产品重拍 Prompt 配置（运营后台可编辑）
-data/                        渠道/模型/定价/日志/任务 JSON 持久化（勿提交真实数据）
+data/                        渠道/模型/定价/日志/任务 JSON 持久化（运行时产物，勿提交 Git）
 scripts/mask-pipeline-check.ts  Mask 管线像素级回归测试
-legacy/                      旧版（Express server.js + 静态前端）整体归档，仅备查
 ```
 
 ## 4. 局部编辑管线（核心，两套并存）
@@ -102,78 +92,67 @@ legacy/                      旧版（Express server.js + 静态前端）整体�
   - `finalizeMaskOutput`：不论模型是否理解蒙版，最终都在本地按蒙版强制合成——模型结果双线性 resize 回原图尺寸，仅 editMask 像素替换 RGB（alpha 保留原图），输出恒为 PNG，作为精度兜底；再走 COS 上传与记录落库。
 - **回归**：`npm run test:mask` 断言编辑区替换正确 + Mask 外 4700 像素逐字节一致 + 异常输入拒绝。改动 `banana2Mask.ts` 后必须重跑。
 
-### 4.x COS 上传开关（画笔蒙版 / 交互编辑面板共用，仅控制「输入图」）
+### 4.2 COS 上传开关（画笔蒙版 / 交互编辑面板共用，仅控制「输入图」）
 
 两个局部编辑面板都有「提交前先把输入图传到 COS」勾选框（默认勾选）。**这个开关只影响提交给模型的输入图，不影响输出**：
 
 - **输出（模型生成结果）永远强制走 COS**，不受任何开关控制——`taskStore.runGenerationTask` 里的 COS 上传循环是无条件执行的，未配置 COS 直接任务失败（`COS_NOT_CONFIGURED`），不会静默回退 base64。这是不可关闭的硬约束。
-- **输入（提交给模型的原图/参考图）由开关控制是否先走 COS**：勾选时，客户端在调用 `submitGenerationTask` 之前先用 `uploadReferenceToCos`（复用主创作台参考图上传的同一个 `/api/uploads/reference` 接口）把图片传到 COS，拿到的 `cosUrl`/`cosKey` 随 `ecommerce[]` 条目一起提交；`taskStore.normalizeReference` 会保留这个 `cosUrl`，`buildContentPartsFromPrompt` 据此把 `sourceUrl: img.cosUrl` 写进 ContentPart——对 Seedream 等按 URL 取图的渠道，模型直接用这个 COS 链接，不再需要内联 base64。不勾选时跳过这一步，直接把 base64 内联提交（旧行为）。
-- **踩过的坑**：最初把这个开关接反了——挂在了"结果要不要上传 COS"上（`useCos=false` 时跳过输出上传），被指出这不对："开关控制的应该是输入给模型的图，模型返回的结果必须始终走 COS"；同时发现开关勾选后输入图其实并没有走 COS（因为压根没有触发任何上传，只是单纯跳过了输出上传）。修正后 `useCos` 字段从 `taskStore.TaskSubmitBody` / `taskApi.ts` 请求体里整体移除（服务端不再需要感知这个开关，纯粹是两个面板各自在提交前决定要不要预先上传）。
+- **输入（提交给模型的原图/参考图）由开关控制是否先走 COS**：勾选时，客户端在调用 `submitGenerationTask` 之前先用 `uploadReferenceToCos`（复用主创作台参考图上传的同一个 `/api/uploads/reference` 接口）把图片传到 COS，拿到的 `cosUrl`/`cosKey` 随 `ecommerce[]` 条目一起提交；`taskStore` 会保留这个 `cosUrl` 并写进 `ContentPart.inlineData.sourceUrl`——对 Seedream 等按 URL 取图的渠道，模型直接用这个 COS 链接，不再需要内联 base64。不勾选时跳过这一步，直接把 base64 内联提交。
 
 #### ⚠️ 重要认知：勾选 COS 之后，输入图是否真的以「URL」而非 base64 发给上游模型——取决于模型的上游协议，不是我们代码能单方面决定的
 
-这条不是本项目的代码限制，是各家上游生图 API 协议本身的能力差异。踩过一次坑（以为是 bug，实际是协议不支持）之后专门记下来，避免以后又当成 bug 去排查：
+这条不是本项目的代码限制，是各家上游生图 API 协议本身的能力差异：
 
 | 模型 | 上游协议 | COS 开关勾选后，真正发给上游的是 |
 | --- | --- | --- |
-| `seedream5pro` | 火山方舟 Seedream JSON API，`image` 字段官方就支持传 URL 字符串 | **真的是 COS URL**。链路：`taskStore.buildContentPartsFromPrompt` 写入 `sourceUrl: img.cosUrl` → `geminiApi.ts` 的 `seedreamImageInput()` 优先取 `sourceUrl`（`image.sourceUrl \|\| data:...`）。 |
-| `banana2` / `banana2pro` | Gemini 兼容协议，图片字段是 `inlineData: { mimeType, data }` | **始终是 base64**，协议里根本没有"传 URL"这个字段（`geminiApi.ts` 的 `toGeminiRequestParts()` 只组装 `data`，不管 `sourceUrl`）。COS 开关在这里只影响「浏览器 → 我们自己服务器」这一段的传输体积，到「我们服务器 → 上游 Gemini 兼容渠道」这一跳，不可能是 URL。 |
-| `image2` | OpenAI 风格 `images/edits`，要求 `multipart/form-data` 里塞真实文件字节 | **始终是文件字节**，同样没有 URL 参数；`geminiApi.ts` 的 `inlineDataToFile()` 即使拿到 `sourceUrl` 也是在**我们自己的服务器**上把 COS 文件下载下来再重新封装成 multipart 文件，本质上还是把字节传给上游，只是「下载」这一步从"解码 base64"换成了"抓 COS URL"。 |
+| `seedream5pro` | 火山方舟 Seedream JSON API，`image` 字段官方就支持传 URL 字符串 | **真的是 COS URL**。链路：`taskStore.buildContentPartsFromPrompt` 写入 `sourceUrl: img.cosUrl` → `geminiApi.ts` 的 `seedreamImageInput()` 优先取 `sourceUrl`。 |
+| `banana2` / `banana2pro` | Gemini 兼容协议，图片字段是 `inlineData: { mimeType, data }` | **始终是 base64**，协议里根本没有"传 URL"这个字段。COS 开关在这里只影响「浏览器 → 我们自己服务器」这一段的传输体积，到「我们服务器 → 上游 Gemini 兼容渠道」这一跳，不可能是 URL。 |
+| `image2` | OpenAI 风格 `images/edits`，要求 `multipart/form-data` 里塞真实文件字节 | **始终是文件字节**，同样没有 URL 参数；即使拿到 `sourceUrl` 也是在**我们自己的服务器**上把 COS 文件下载下来再重新封装成 multipart 文件。 |
 
-一句话总结：**COS 开关能不能让"发给模型的是 URL"这件事成立，只对 Seedream 生效；banana2/banana2pro/image2 因为上游协议本身不接受 URL，COS 开关在那几个模型上只优化了浏览器到我们服务器这一段的传输量，改变不了我们服务器到上游那一跳的传输形态。** 不要在这几个模型上再去找"为什么没走 URL"的 bug——这是协议能力边界，不是代码遗漏。
+一句话总结：**COS 开关能不能让"发给模型的是 URL"这件事成立，只对 Seedream 生效；banana2/banana2pro/image2 因为上游协议本身不接受 URL，COS 开关在那几个模型上只优化了浏览器到我们服务器这一段的传输量。**
 
-### 4.2 交互编辑模式（seedream5pro，`PointBoxPanel.tsx`）
+### 4.3 交互编辑模式（seedream5pro，`PointBoxPanel.tsx`）
 
 实现了 Seedream 5.0 Pro 官方文档列出的全部交互编辑能力（不含官方明确「不支持」的联网搜索/流式输出/fast 提示词优化）：
 
-- **精准坐标**：点选（`图N<point>x y</point>`）/ 框选（`图N<bbox>x1 y1 x2 y2</bbox>`），坐标相对图片渲染框归一化到 0~999（左上角 0,0）；`图N` 按图片当前顺序动态计算（不写死编号，避免删图后错位）。
-  - **提示词输入 = 原生 `<textarea>`，无隐藏拼接**：点选/框选会立刻把真正的坐标 token（如 `图1<point>321 443</point>`）原样写进输入框光标处，所见即所提交——没有占位符、没有提交时才生效的替换逻辑，`finalPrompt` 只做基础空白清理。`图N` 按标注所在图片在当前顺序里的序号算（第几张图，标注就写第几个"图N"）。
-    - **踩过的两个坑**：① 最初按官方 demo 的 `appendAnnotationChip`/`walk` 思路做成 `contentEditable` + Range/Selection API 手动插入内联 chip 节点，结果在中文输入法组字过程中和浏览器的 IME 合成状态打架，出现过打字内容被吃掉/替换成别的字的问题（截图复现：输入框显示"你妍"，内部状态却是"你好"）——遂放弃 `contentEditable`，改回原生 `<textarea>`（`promptText` 受控 state，天然对任何输入法零风险）。② 又改成"占位符 `[N]` + 提交时正则替换"的中间层，被要求去掉——用户明确不需要任何隐藏拼接，标注要在输入框里直接显示成最终会提交的样子；遂再次简化为创建标注时直接把 token 文本写进光标处，`promptText` 本身就是（清理空白后的）最终 Prompt。
-    - **编号**：每个标注创建时分配一个本组件实例内自增的全局序号（`annotationSeqRef`，与图片 id 计数器 `imageSeqRef` 是两套独立计数器——早前共用一套时，传一张图就会消耗一个号，导致第一个标注不是从 1 开始，也已修复），画布上的标记（点的圆点 / 框的角标）显示这个编号，纯粹作为"你点过哪里"的视觉参考。
-    - **画布标记与文字不双向同步**：删除画布标记只清掉视觉标记，不会去改已经写进输入框的文字；反过来，用户在文字里增删内容也不会影响画布标记。两者创建时对齐一次（token 文本 = 标记当时的坐标+图片序号），之后各自独立、互不联动，这是"没有隐藏逻辑"的直接代价，也是符合直觉的行为。
-- **任意标记（涂鸦）**：画笔在图片像素上直接画可见红色标记（非 alpha 蒙版），每张图各自一个 native 分辨率涂鸦画布（`doodleMapRef`，切换聚焦图时自动存取），提交时把标记「烧录」进该图自身像素再上传——模型据此识别标记区域编辑，不需要坐标 token。
-- **多图输入（最多 10 张）**：缩略图条添加/删除/切换聚焦；支持跨图标注（如「图1 的主体放到图2 位置」）与纯文字多图融合（不加标注、仅在 Prompt 里引用图1/图2）。上限对齐官方文档（`FILE_RULES.maxFileCount` 已从 8 调到 10）。
-- **输出规格**：分辨率仅 1K/2K（Pro 不支持 4K，已从选项移除）、输出格式 png/jpeg、水印开关（`watermark` 字段贯穿 `taskApi → /task/submit → taskStore → generateContentFromParts → generateSeedreamWithChannels → generateWithSeedreamChannel`，默认不加水印）。
-- **提交**：`submitGenerationTask` 走普通生图路径（无 `maskBase64`），`taskStore.runGenerationTask` 不触发 `prepareMaskPipeline`，直接走 `generateSeedreamWithChannels`；无本地强制合成，模型输出即最终结果。
-- **明确不实现**（官方文档标注 Seedream 5.0 Pro 不支持）：联网搜索（`tools.web_search`）、流式输出（`stream`）、`optimize_prompt_options.mode: "fast"`（Pro 仅支持 standard）。
-- **明确未做**（范围裁剪，非模型限制）：自定义任意宽高像素值（方式1，如 `2048x1152`）——仅提供 1K/2K 档位（方式2），已覆盖主要场景；涂鸦标记不支持逐笔撤销，仅提供「清空本图涂鸦」。
+- **精准坐标**：点选（`图N<point>x y</point>`）/ 框选（`图N<bbox>x1 y1 x2 y2</bbox>`），坐标相对图片渲染框归一化到 0~999（左上角 0,0）；`图N` 按图片当前顺序动态计算。
+- **提示词输入 = 原生 `<textarea>`，无隐藏拼接**：点选/框选会立刻把真正的坐标 token 原样写进输入框光标处，所见即所提交。
+- **任意标记（涂鸦）**：画笔在图片像素上直接画可见红色标记，提交时把标记「烧录」进该图自身像素再上传。
+- **多图输入（最多 10 张）**：支持跨图标注与纯文字多图融合。
+- **输出规格**：分辨率仅 1K/2K、输出格式 png/jpeg、水印开关（默认不加水印）。
+- **明确不实现**（官方文档标注 Seedream 5.0 Pro 不支持）：联网搜索、流式输出、`optimize_prompt_options.mode: "fast"`。
 
-### 4.3 顶部模型切换（`MaskStudio/index.tsx`）
+### 4.4 顶部模型切换（`MaskStudio/index.tsx`）
 
-按 `/api/frontend-config` 返回的已启用模型渲染 Tab；点击 Tab 切换 `activeModel`：`seedream5pro` → `PointBoxPanel`，`banana2`/`banana2pro` → `RegionAnnotationPanel`，其余（`image2`）→ `MaskPaintPanel`（均用 `key={activeModel}` 强制切换时重置画布/标注状态，模型间互不干扰）。
+按 `/api/frontend-config` 返回的已启用模型渲染 Tab；点击 Tab 切换 `activeModel`：`seedream5pro` → `PointBoxPanel`，`banana2`/`banana2pro` → `RegionAnnotationPanel`，其余（`image2`）→ `MaskPaintPanel`（均用 `key={activeModel}` 强制切换时重置画布/标注状态）。
 
-## 5. 模型渠道与环境变量
+## 5. 创作台文生图链路（`taskStore.ts` 通用生图路径）
 
-渠道启停/顺序/Key 指向全部由 SSAdmin「渠道管理」驱动（存 `data/channel-config.json`），代码内置渠道实现：BananaRouter、API易、MtuO、百度云（GPT-Image-2 族）、火山方舟（Seedream）、DashScope/豆包（分析族）。
+首页「创作」视图与局部编辑共用同一套任务提交/编排代码（`taskStore.ts`），但创作台不带 `maskBase64`，不会触发 `prepareMaskPipeline`。
+
+- **提示词**：`buildPrompt()` 只透传请求体里的 `prompt`/`fixedPrompt` 原文，缺失直接在提交校验阶段（`validateTaskSubmission`）抛 `PROMPT_REQUIRED`（错误码 40005），任务都不会创建。服务端**不拼接、不内置任何业务提示词**。
+- **参考图**：只有一个通用槽位（`REFERENCE_SLOT_KEY = 'main'`，`taskStore.ts`），最多 6 张（`normalizeReferenceSlotsForImages`），不区分「主商品图/场景图」等角色。智能比例（`smartAspectSource`）固定取第一张参考图。
+- **历史沿革**：此前这里有一整套从「产品重拍」demo 移植保留的 Prompt 辅助体系——按 JSON 配置文件驱动的提示词模板、多参考图角色槽位、选项库（拍摄风格等）、AI「整段提示词分析」、SSAdmin 的 Prompt 编辑器/版本历史页面。2026-07-20 复查发现：其中的"整段分析"链路已被更早的一次改动（提交时强制要求 `prompt` 原文非空）变成永远不可达的死代码，模板配置也早已简化到形同虚设（生图模板就是 `"{{prompt}}"` 纯透传，参考图用途说明文案计算了但从未真正拼进请求）。已确认这套体系与「局部编辑」核心功能完全无关，且判断为过时的产品重拍时代残留后，整体下线：删除了 `config/prompts/`、`src/server/promptCatalog.ts`、`src/server/promptAnalysis.ts`、`src/server/promptTemplate.ts`、`/api/prompts/*` 路由、SSAdmin 的 Prompt 配置/版本历史页面。
+
+## 6. 模型渠道与环境变量
+
+渠道启停/顺序/Key 指向全部由 SSAdmin「模型渠道配置」驱动（存 `data/channel-config.json`），代码内置渠道实现：BananaRouter、API易、MtuO、百度云（GPT-Image-2 族）、火山方舟（Seedream）、DashScope/豆包（分析族）。
 
 `.env` 关键变量（完整见 `.env.example`）：
 - `SSADMIN_USER` / `SSADMIN_USER_ID` / `SSADMIN_PASSWORD`：后台登录
 - `BANANA_ROUTER_API_KEY`、`APIYI_API_KEY`、`MTUO_API_KEY`、`BAIDU_API_KEY`、`ARK_API_KEY`、`DASHSCOPE_API_KEY`：各渠道 Key
 - `TENCENT_SECRET_ID/KEY`、`COS_BUCKET`、`COS_REGION`、`COS_DOMAIN`：COS（结果图必须上传 COS，未配置任务会失败）
 
-> 2026-07-17 迁移映射：旧 `BANANAROUTER_API_KEY`→`BANANA_ROUTER_API_KEY`，旧 `BAIDU_IMAGE_API_KEY`→`BAIDU_API_KEY`；旧 `PORT`/`API_DEBUG_ENABLED`/`BANANAROUTER_MODEL` 不再使用（端口固定 6767）。
+## 7. 已知待办 / 注意事项
 
-## 6. 已知待办 / 注意事项
-
-- `COS_BUCKET=temp-1375644169/renjp` 带路径后缀，新 `cos.ts` 是否兼容待实测确认（首次真实生图时观察）。
-- 「产品重拍」体系（`config/prompts/`、`api/prompts/*`、SSAdmin Prompt 后台、`promptAnalysis`）**完整保留**：局部重绘不使用它，但普通创作台/后台仍依赖；如确认不再需要可整体下线。
+- `COS_BUCKET=temp-1375644169/renjp` 带路径后缀，`cos.ts` 是否完全兼容待持续观察真实生图表现。
+- `src/services/geminiApi.ts` 里的 `analyzeImageStyle`/`StyleAnalysisChannel`（款式分析底层调用）在第 5 节所述下线动作后已无任何调用方，但因该文件是核心生图渠道适配器、体量大且共享内部辅助函数，本次未一并清理，留作后续单独评估。
 - 端到端真实生图（消耗 Key）由用户手动验证，自动化测试不发真实 API 请求。
 
-## 7. 最近更新
+## 8. 最近更新
 
-- 2026-07-17 · 项目底座切换为 Next.js（生图通用demo上移），旧版归档 legacy/ · 全部章节
-- 2026-07-17 · Mask 强制合成管线移植进 taskStore（prepare/finalize + 提交校验 + 错误码40006） · §1 §4
-- 2026-07-17 · MaskStudio 涂抹编辑器 React 化并接入工作台（局部重绘视图） · §3 §4
-- 2026-07-17 · 清理死代码：src/devtools、geminiApi 浏览器代理分支、next.config rewrites · §3
-- 2026-07-17 · 新增 npm run test:mask 像素级回归（scripts/mask-pipeline-check.ts） · §4
-- 2026-07-17 · 修复 MaskStudio 画布高度未限制导致工具栏被挤出屏幕（新增 .ms-image-layer max-height:65vh） · §4
-- 2026-07-17 · 局部编辑改为顶部模型 Tab 切换：拆分 MaskPaintPanel（image2/banana2/banana2pro 画笔蒙版）+ 新增 PointBoxPanel（seedream5pro 点选/框选）；image2 额外原生转发蒙版给 GPT-Image-2（geminiApi.ts 四个子渠道 builder 加 mask 字段） · §1 §3 §4
-- 2026-07-17 · PointBoxPanel 补齐 Seedream 5.0 Pro 全部交互编辑能力：任意标记（涂鸦烧录）、多图输入/跨图标注（上限10张，FILE_RULES.maxFileCount 8→10）、水印开关（贯穿 geminiApi/taskStore/taskApi）、分辨率档位收窄为 1K/2K、输出格式 png/jpeg 可选 · §4
-- 2026-07-17 · PointBoxPanel 提示词框改为 contentEditable，标注变成带编号（画布标记与内联 chip 同编号）的内联 token、可与文字任意混排，对齐官方 demo 的 appendAnnotationChip/walk 交互；删除三处同步（画布/chip/输入框直接编辑） · §4
-- 2026-07-17 · 修复 contentEditable 提示词框与中文输入法冲突导致打字内容被吃掉/替换的 bug：改回原生 textarea + 纯文本占位符 `[N]`（提交时正则替换成坐标 token），彻底不碰 Range/Selection API · §4
-- 2026-07-17 · 修复 PointBoxPanel 标注编号不从 1 开始的 bug：图片 id 和标注编号原来共用一个计数器，传图会白白消耗号段；拆成 annotationSeqRef / imageSeqRef 两套独立计数器 · §4
-- 2026-07-17 · PointBoxPanel 提示词去掉「占位符 [N] + 提交时替换」的隐藏拼接层：标注创建时直接把真正的坐标 token 写进输入框光标处，所见即所提交；画布标记与文字创建时对齐一次后各自独立，不再双向同步 · §4
-- 2026-07-17 · 局部编辑两个面板新增「使用 COS 上传结果图」开关（默认开）：关闭时跳过 COS 上传，结果以 base64 直接返回，字段贯穿 taskApi → /task/submit → taskStore · §4
-- 2026-07-17 · 修正 COS 开关语义：改为只控制「提交给模型的输入图」是否先经 COS（客户端 uploadReferenceToCos，勾选后带 cosUrl 提交），输出结果改回无条件强制走 COS；taskStore/taskApi 的 useCos 字段整体移除（服务端不再需要感知） · §4
-- 2026-07-20 · 项目品牌与业务键统一改名：项目根目录/包名/pm2/openapi/release 产物由 product-retake(-reference) 改为 mask-editor；业务场景键 product_retake/productRetake 改为 mask_edit/maskEdit（含 config/prompts、data/prompt-history 配套文件改名，LogsViewer 保留对历史日志值的兼容展示） · §1 §4
-- 2026-07-17 · 沉淀重要认知：COS 开关勾选后是否真发 URL 给上游取决于模型协议（仅 seedream5pro 支持；banana2/banana2pro/image2 上游协议不接受 URL，只能传 base64/文件字节），补充能力矩阵表；同步修正 banana2/banana2pro 已改用 RegionAnnotationPanel 而非 MaskPaintPanel 的过时描述 · §1 §3 §4
+- 2026-07-20 · 项目品牌与业务键统一改名：项目根目录/包名/pm2/openapi/release 产物由 product-retake(-reference) 改为 mask-editor；业务场景键 product_retake/productRetake 改为 mask_edit/maskEdit · §1 §6
+- 2026-07-20 · 全项目死代码审计并清理：删除未使用文件（SSAdminLogout.tsx）、未使用导出（promptCatalog/standaloneApiConfig/promptAnalysis/providers/registry/services 若干函数）、未使用 public 资源（favicon.svg/icons.svg） · §3
+- 2026-07-20 · 删除 legacy/ 旧版归档（Express + 静态页），不再保留备查副本 · §1 §3
+- 2026-07-20 · 整体下线「创作台 Prompt 辅助体系」（config/prompts、promptCatalog.ts、promptAnalysis.ts、promptTemplate.ts、/api/prompts/*、SSAdmin Prompt 配置/版本历史页面）：确认其「整段提示词分析」链路已因更早的改动变成永远不可达的死代码，且与局部编辑核心功能无关，属产品重拍时代残留；taskStore.ts 改为参考图单槽位（硬编码 `main`，上限 6 张）+ 提示词原文纯透传 · §1 §5
+- 2026-07-20 · 删除并重写 README.md/PROJECT.md/CHANGELOG.md，移除全部「产品重拍」措辞，准确反映当前局部编辑（mask-editor）定位 · 全部章节

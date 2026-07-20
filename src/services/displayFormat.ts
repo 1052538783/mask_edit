@@ -23,11 +23,6 @@ export function getModelLabel(model?: GenerationModel): string {
   return MODEL_OPTIONS.find(item => item.value === model)?.label || 'Image2';
 }
 
-/** 供下拉渲染：取当前生效的模型标签（含 override）。 */
-export function getModelOptions(): Array<{ value: GenerationModel; label: string }> {
-  return MODEL_OPTIONS.map(option => ({ value: option.value, label: getModelLabel(option.value) }));
-}
-
 export function formatDuration(durationMs: number): string {
   if (durationMs < 1000) return `${durationMs}ms`;
   const seconds = Math.round(durationMs / 1000);

@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * GPT-Image-2 画笔涂抹蒙版编辑面板（自 legacy/public/app.js 的 Canvas 涂抹交互 React 化移植）。
+ * GPT-Image-2 画笔涂抹蒙版编辑面板（Canvas 涂抹交互）。
  * Banana2 / Banana Pro 已改用独立的多颜色区域标注编辑器（RegionAnnotationPanel）。
  * 服务端会做本地强制合成兜底（Mask 之外像素零改动），同时把蒙版原生转发给 image2。
  *

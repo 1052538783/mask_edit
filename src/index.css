@@ -295,7 +295,7 @@ button, input, select, textarea { font: inherit; }
   height: 48px;
 }
 
-/* ===== 简化产品重拍 Demo ===== */
+/* ===== 主题色变量 ===== */
 :root {
   --demo-primary: #f0643a;
   --demo-primary-dark: #d94f28;

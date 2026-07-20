@@ -1,5 +1,5 @@
 /**
- * Mask 局部重绘管线像素级回归测试（自 legacy/scripts/banana2-pipeline-check.mjs 移植适配）。
+ * Mask 局部重绘管线像素级回归测试。
  * 纯本地计算，不发任何网络请求。运行：npm run test:mask
  */
 import assert from 'node:assert/strict';

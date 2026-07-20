@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
-import { FILE_RULES, TASK_CLEANUP_INTERVAL_MS, TASK_TTL_MS, TERMINAL_TASK_TTL_MS, getMaxUploadBytes, resolveResolution, resolutionToImageSize, type StandaloneTaskStatus } from './standaloneApiConfig';
-import { generateContentFromParts, analyzeImageStyle, type ContentPart, type GenerationResult, type ModelAuth, type StyleAnalysisChannel, type ResolvedGenerationChannel, type ResolvedImage2Channel } from '../services/geminiApi';
+import { DEFAULT_TASK_TYPE, FILE_RULES, TASK_CLEANUP_INTERVAL_MS, TASK_TTL_MS, TERMINAL_TASK_TTL_MS, getMaxUploadBytes, resolveResolution, resolutionToImageSize, type StandaloneTaskStatus } from './standaloneApiConfig';
+import { generateContentFromParts, type ContentPart, type GenerationResult, type ModelAuth, type ResolvedGenerationChannel, type ResolvedImage2Channel } from '../services/geminiApi';
 import { parseImageDimensionsFromBase64 } from '../services/imageDimensions';
 import type { CategorizedImages, EmbeddedApiLog, GenerationModel, OutputFormat, SelectedReference } from '../services/database';
 import { saveIndex, loadIndex, saveDetail, loadDetail, removeDetail, type MemoryImageResult, type PersistedTaskMeta } from './tasks/taskRepo';
@@ -11,10 +11,7 @@ import { writeApiLog, newRequestId, hashPrompt } from './logging/apiLog';
 import { computeTotalTokens } from './logging/tokens';
 import { extractProviderLogFields } from './logging/providerMeta';
 import { lookupPrice, modelToFamily } from './pricing/lookup';
-import { resolveEnabledChannels, resolveUsableChannels, resolveAnalysisFamilyOrder } from './providers/registry';
-import { getPromptOptionEntries, getReferenceSlotEntries, readMaskEditPromptConfig, readProAnalysisPrompt, type MaskEditPromptConfig, type PromptOptionGroupConfig, type PromptReferenceSlotConfig } from './promptCatalog';
-import { isValidProAnalyzedPrompt } from './promptAnalysis';
-import { renderPromptTemplate } from './promptTemplate';
+import { resolveEnabledChannels, resolveUsableChannels } from './providers/registry';
 import { uploadImageToCos, isCosConfigured } from './cos';
 import { prepareMaskInputs, finalizeMaskOutput, normalizeMaskOptions, MaskPipelineError, type PreparedMaskInputs } from './mask/banana2Mask';
 import { isModelEnabled } from './models/modelConfigStore';
@@ -494,7 +491,7 @@ function normalizeOutputFormat(body: TaskSubmitBody): OutputFormat {
 }
 
 function normalizeTaskType(body: TaskSubmitBody): string {
-  return stringValue(body.taskType) || stringValue(body.task_type) || 'mask_edit';
+  return stringValue(body.taskType) || stringValue(body.task_type) || DEFAULT_TASK_TYPE;
 }
 
 /** 唯一路径固定为 pro 模板（2026-07-03 起不再区分简单/专业模式）；忽略请求体里任何历史 mode/promptKey 值，旧调用方静默按此路径处理，不报错。 */
@@ -506,73 +503,27 @@ function normalizeRequestId(body: TaskSubmitBody): string | undefined {
   return stringValue(body.requestId) || stringValue(body.request_id) || undefined;
 }
 
-function normalizeReferenceSlotsForImages(references: SelectedReference[], promptConfig: MaskEditPromptConfig): SelectedReference[] {
-  const slots = getReferenceSlotEntries(promptConfig);
-  const enabledSlots = slots.filter(slot => slot.enabled);
-  const slotByKey = new Map(enabledSlots.map(slot => [slot.key, slot]));
-  const primaryRequiredSlot = enabledSlots.find(slot => slot.required) || enabledSlots[0];
-  const normalizedReferences = references.map((reference, index) => {
-    if (!reference.slot && index === 0 && primaryRequiredSlot) return { ...reference, slot: primaryRequiredSlot.key };
-    return reference;
-  });
-  const filtered = normalizedReferences.filter(reference => !reference.slot || slotByKey.has(reference.slot));
-  const orderOf = (reference: SelectedReference, index: number) => {
-    if (!reference.slot) return 1000 + index;
-    return slotByKey.get(reference.slot)?.order ?? 1000 + index;
-  };
-  const sorted = filtered
-    .map((reference, index) => ({ reference, index }))
-    .sort((left, right) => orderOf(left.reference, left.index) - orderOf(right.reference, right.index) || left.index - right.index)
-    .map(entry => entry.reference);
-  for (const slot of enabledSlots.filter(item => item.required)) {
-    if (!sorted.some(reference => reference.slot === slot.key)) {
-      throw new Error(`INVALID_IMAGE_FILE:Missing required reference slot ${slot.label}`);
-    }
+const REFERENCE_SLOT_KEY = 'main';
+const REFERENCE_SLOT_MAX_IMAGES = 6;
+
+/** 只有一个通用参考图槽位：允许不带 slot（视为默认槽位），非该槽位的值会被丢弃；上限 6 张。 */
+function normalizeReferenceSlotsForImages(references: SelectedReference[]): SelectedReference[] {
+  const filtered = references.filter(reference => !reference.slot || reference.slot === REFERENCE_SLOT_KEY);
+  if (filtered.length > REFERENCE_SLOT_MAX_IMAGES) {
+    throw new Error(`INVALID_IMAGE_FILE:参考图最多上传 ${REFERENCE_SLOT_MAX_IMAGES} 张`);
   }
-  for (const slot of enabledSlots) {
-    const count = sorted.filter(reference => reference.slot === slot.key).length;
-    if (count > slot.maxImages) {
-      throw new Error(`INVALID_IMAGE_FILE:${slot.label}最多上传 ${slot.maxImages} 张`);
-    }
-  }
-  return sorted;
+  return filtered.map(reference => (reference.slot ? reference : { ...reference, slot: REFERENCE_SLOT_KEY }));
 }
 
 function normalizeImages(images?: Partial<CategorizedImages>): CategorizedImages {
-  const promptConfig = readMaskEditPromptConfig();
   const normalized = {
     ecommerce: normalizeReferenceSlotsForImages(
       normalizeReferences(images?.ecommerce as Partial<SelectedReference>[] | string[] | Partial<SelectedReference> | string | undefined),
-      promptConfig,
     ),
   };
   // 通用生图允许不带参考图（纯文生图）；上传了参考图时才校验数量上限。
   if (normalized.ecommerce.length > FILE_RULES.maxFileCount) throw new Error(`INVALID_IMAGE_FILE:Max file count is ${FILE_RULES.maxFileCount}`);
   return normalized;
-}
-
-function referenceSlotFor(reference: SelectedReference, index: number, slots: PromptReferenceSlotConfig[]): PromptReferenceSlotConfig | undefined {
-  const enabledSlots = slots.filter(slot => slot.enabled);
-  if (reference.slot) return enabledSlots.find(slot => slot.key === reference.slot);
-  if (index === 0) return enabledSlots.find(slot => slot.required) || enabledSlots[0];
-  return undefined;
-}
-
-function referenceRoleText(reference: SelectedReference, index: number, slots: PromptReferenceSlotConfig[], promptConfig: MaskEditPromptConfig): string {
-  const slot = referenceSlotFor(reference, index, slots);
-  const userNote = slot && !slot.allowUserNote ? '' : stringValue(reference.role);
-  return renderPromptTemplate(promptConfig.promptAssembly.referenceItemTemplate, {
-    index: index + 1,
-    slotLabel: slot?.label || '',
-    slotKey: slot?.key || '',
-    role: slot?.aiRole || '',
-    userNote,
-  });
-}
-
-function referenceUsageLines(images: CategorizedImages, promptConfig: MaskEditPromptConfig): string[] {
-  const slots = getReferenceSlotEntries(promptConfig);
-  return images.ecommerce.slice(0, 8).map((reference, index) => referenceRoleText(reference, index, slots, promptConfig));
 }
 
 /** 提取参考图的 COS URL 列表，写入日志方便追溯本次调用「实际送了哪几张」。 */
@@ -582,39 +533,17 @@ function referenceImageUrlsOf(images: CategorizedImages | undefined): string[] |
   return urls.length ? urls : undefined;
 }
 
-function buildReferenceUsageText(images: CategorizedImages, promptConfig: MaskEditPromptConfig): string {
-  const lines = referenceUsageLines(images, promptConfig);
-  return renderPromptTemplate(promptConfig.promptAssembly.referenceUsageTemplate, {
-    referenceItems: lines.join('\n'),
-  });
-}
-
-function buildContentPartsFromPrompt(images: CategorizedImages, prompt: string, body: TaskSubmitBody): ContentPart[] {
-  const promptConfig = readMaskEditPromptConfig();
-  const usageText = buildReferenceUsageText(images, promptConfig);
-  const aspectRatio = normalizeAspectRatio(body);
-  const outputSize = normalizeImageSizeValue(body);
-  const resolution = resolveResolution(body.aspectRatio || body.aspect_ratio, body.resolution).value;
-  const requestPrompt = renderPromptTemplate(promptConfig.promptAssembly.generationRequestTemplate, {
-    prompt,
-    referenceUsage: usageText,
-    aspectRatio,
-    outputSize,
-    resolution,
-    outputSpec: resolution === 'auto' ? `${aspectRatio} / ${outputSize}` : `${resolution} / ${outputSize}`,
-  });
-  const parts: ContentPart[] = [{ text: requestPrompt }];
-  // 智能比例应跟随决定最终构图的参考图：场景+构图图优先；没有场景图时才使用首张主商品图。
-  // 显式标记来源，避免参考图按后台 slot.order 重排后，生图适配器机械取数组第一张而跟错画幅。
-  const smartAspectReference = images.ecommerce.find(image => image.slot === 'scene') || images.ecommerce[0];
-  images.ecommerce.slice(0, 8).forEach(img => {
+function buildContentPartsFromPrompt(images: CategorizedImages, prompt: string): ContentPart[] {
+  const parts: ContentPart[] = [{ text: prompt.trim() }];
+  // 智能比例基准取第一张参考图（当前只有一个通用参考图槽位，不再区分角色）。
+  images.ecommerce.slice(0, 8).forEach((img, index) => {
     parts.push({ inlineData: {
       mimeType: img.mimeType,
       data: img.base64,
       sourceWidth: img.sourceWidth,
       sourceHeight: img.sourceHeight,
       sourceUrl: img.cosUrl,
-      smartAspectSource: img === smartAspectReference,
+      smartAspectSource: index === 0,
     } });
   });
   return parts;
@@ -641,109 +570,6 @@ function resolveAuth(body: TaskSubmitBody): ModelAuth {
   };
 }
 
-function normalizeStringList(value: unknown): string[] {
-  if (Array.isArray(value)) return value.map(stringValue).filter(Boolean);
-  const text = stringValue(value);
-  if (!text) return [];
-  return text.split(/[、,，]/).map(item => item.trim()).filter(Boolean);
-}
-
-type PromptValue = string | string[];
-
-function promptValueToText(value: PromptValue | undefined, promptKey: string): string {
-  const text = Array.isArray(value) ? value.join('\n') : stringValue(value);
-  if (!text) throw new Error(`PROMPT_FILE_NOT_FOUND:${promptKey}`);
-  return text.trim();
-}
-
-function normalizePromptOptionKeys(body: TaskSubmitBody, promptConfig?: MaskEditPromptConfig): Record<string, string[]> {
-  const rawOptionKeys = body.optionKeys || body.option_keys || {};
-  const result: Record<string, string[]> = {};
-  if (rawOptionKeys && typeof rawOptionKeys === 'object' && !Array.isArray(rawOptionKeys)) {
-    for (const [key, value] of Object.entries(rawOptionKeys)) {
-      const values = normalizeStringList(value);
-      if (key.trim() && values.length) result[key.trim()] = values;
-    }
-  };
-  const appendLegacy = (key: string, value: unknown) => {
-    const values = normalizeStringList(value);
-    if (values.length) result[key] = [...(result[key] || []), ...values];
-  };
-  appendLegacy('photoStyle', body.photoStyle || body.photo_style);
-  appendLegacy('shootingAngle', body.shootingAngle || body.shooting_angle);
-  appendLegacy('wrinkleLevel', body.wrinkleLevel || body.wrinkle_level);
-
-  const knownKeys = promptConfig ? new Set(getPromptOptionEntries(promptConfig).map(group => group.key)) : undefined;
-  return Object.fromEntries(Object.entries(result)
-    .filter(([key]) => !knownKeys || knownKeys.has(key))
-    .map(([key, values]) => [key, Array.from(new Set(values))]));
-}
-
-/** 用户在「补充说明」输入框里填写的自由文本：作为额外输入交给分析模型参考，不是最终提示词覆盖。 */
-function normalizeUserNote(body: TaskSubmitBody): string {
-  return stringValue(body.userNote) || stringValue(body.user_note);
-}
-
-function normalizeCustomOptions(body: TaskSubmitBody): Record<string, string> {
-  const result: Record<string, string> = {};
-  const rawCustomOptions = body.customOptions || body.custom_options || {};
-  if (rawCustomOptions && typeof rawCustomOptions === 'object' && !Array.isArray(rawCustomOptions)) {
-    for (const [key, value] of Object.entries(rawCustomOptions)) {
-      const text = stringValue(value);
-      if (key.trim() && text) result[key.trim()] = text;
-    }
-  }
-  const appendLegacy = (key: string, value: unknown) => {
-    const text = stringValue(value);
-    if (text) result[key] = text;
-  };
-  appendLegacy('photoStyle', body.customPhotoStyle || body.custom_photo_style);
-  appendLegacy('shootingAngle', body.customShootingAngle || body.custom_shooting_angle);
-  appendLegacy('wrinkleLevel', body.customWrinkleLevel || body.custom_wrinkle_level);
-  return result;
-}
-
-function normalizeCustomOptionEntries(body: TaskSubmitBody, groups: PromptOptionGroupConfig[]): { group: PromptOptionGroupConfig; text: string }[] {
-  const customOptions = normalizeCustomOptions(body);
-  return groups
-    .filter(group => group.enabled && group.allowCustom)
-    .map(group => ({ group, text: customOptions[group.key] || '' }))
-    .filter(entry => entry.text);
-}
-
-function buildSelectedOptionLines(body: TaskSubmitBody, promptConfig: MaskEditPromptConfig, groups: PromptOptionGroupConfig[]): string {
-  const optionKeys = normalizePromptOptionKeys(body, promptConfig);
-  const lines: string[] = [];
-  for (const group of groups) {
-    if (!group.enabled) continue;
-    const selectedValues = Array.from(new Set(optionKeys[group.key] || []));
-    const selected = group.selectionMode === 'single' ? selectedValues.slice(0, 1) : selectedValues;
-    const options = new Map(group.options.filter(option => option.enabled).map(option => [option.value, option]));
-    for (const optionKey of selected) {
-      const option = options.get(optionKey);
-      if (!option?.prompt.trim()) continue;
-      lines.push(renderPromptTemplate(promptConfig.promptAssembly.selectedOptionTemplate, {
-        groupKey: group.key,
-        groupLabel: group.label,
-        optionKey,
-        optionPrompt: option.prompt.trim(),
-      }));
-    }
-  }
-  return lines.filter(Boolean).join('\n');
-}
-
-function buildCustomOptionLines(body: TaskSubmitBody, promptConfig: MaskEditPromptConfig, groups: PromptOptionGroupConfig[]): string {
-  return normalizeCustomOptionEntries(body, groups)
-    .map(({ group, text }) => renderPromptTemplate(promptConfig.promptAssembly.customOptionTemplate, {
-      groupKey: group.key,
-      groupLabel: group.label,
-      customText: text,
-    }))
-    .filter(Boolean)
-    .join('\n');
-}
-
 function resolvePromptOverride(body: TaskSubmitBody): string {
   return stringValue(body.prompt) || stringValue(body.fixedPrompt) || stringValue(body.fixed_prompt);
 }
@@ -753,152 +579,6 @@ function buildPrompt(body: TaskSubmitBody): string {
   const override = resolvePromptOverride(body);
   if (override) return override;
   throw new Error('PROMPT_REQUIRED:提示词不能为空，请输入画面描述后再提交');
-}
-
-/** 提示词预览：复用 buildPrompt 的拼装逻辑（不需要图片/Key），供前端 /api/prompts/build 调用。 */
-export function buildPromptPreview(rawBody: unknown): { prompt: string } {
-  const body = expandFlatFormBody(rawBody);
-  return { prompt: buildPrompt(body) };
-}
-
-function styleAnalysisImageParts(images: CategorizedImages): ContentPart[] {
-  return images.ecommerce.slice(0, 8).map(img => ({
-    inlineData: { mimeType: img.mimeType, data: img.base64, sourceWidth: img.sourceWidth, sourceHeight: img.sourceHeight },
-  }));
-}
-
-/** 拼装「整段提示词分析」的完整请求文本：元指令 + 动态读取的基础 pro 模板 + 已选选项清单 + 用户补充说明。 */
-function buildProAnalysisRequestPrompt(metaInstruction: string, body: TaskSubmitBody, promptConfig: MaskEditPromptConfig, referenceUsageText?: string): string {
-  const baseTemplate = promptValueToText(promptConfig.prompts['mask_edit.pro'], 'mask_edit.pro');
-  const optionGroups = getPromptOptionEntries(promptConfig);
-  return renderPromptTemplate(promptConfig.promptAssembly.analysisRequestTemplate, {
-    metaInstruction,
-    basePrompt: baseTemplate,
-    referenceUsage: referenceUsageText || '',
-    selectedOptions: buildSelectedOptionLines(body, promptConfig, optionGroups),
-    customOptions: buildCustomOptionLines(body, promptConfig, optionGroups),
-    userNote: normalizeUserNote(body),
-  });
-}
-
-const proAnalysisCache = new Map<string, Promise<string>>();
-
-/** 实际发起一次「整段提示词分析」调用并落日志；返回前只拦截空结果，不强制输出格式（供缓存包裹）。 */
-async function runProAnalysis(images: CategorizedImages, analysisPrompt: string, channels: StyleAnalysisChannel[], taskId: string): Promise<string> {
-  const requestId = newRequestId();
-  const startedAt = Date.now();
-  try {
-    const result = await analyzeImageStyle(styleAnalysisImageParts(images), analysisPrompt, channels);
-    const text = result.text.trim();
-    if (!isValidProAnalyzedPrompt(text)) throw new Error('PRO_ANALYSIS_EMPTY_RESULT:analysis result is empty');
-    const providerLogFields = extractProviderLogFields(result.apiLog);
-    writeApiLog({
-      requestId, taskId,
-      createdAt: new Date(startedAt).toISOString(),
-      finishedAt: new Date().toISOString(),
-      latencyMs: Date.now() - startedAt,
-      totalLatencyMs: Date.now() - startedAt,
-      status: 'success',
-      functionName: 'pro-prompt-analysis',
-      modelFamily: result.familyKey,
-      realModelName: result.upstreamModel,
-      provider: result.provider,
-      finalProvider: result.provider,
-      analysisRequestPrompt: analysisPrompt,
-      analysisRequestPromptHash: hashPrompt(analysisPrompt),
-      finalPrompt: text,
-      finalPromptHash: hashPrompt(text),
-      apiRequest: result.apiLog.requestBody,
-      apiResponse: result.apiLog.responseBody,
-      apiMetadata: result.apiLog.metadata,
-      imageCount: images.ecommerce.length,
-      referenceImageUrls: referenceImageUrlsOf(images),
-      inputTokens: result.usage?.promptTokens,
-      outputTokens: result.usage?.completionTokens,
-      totalTokens: computeTotalTokens(result.usage),
-      providerRequestMs: result.apiLog.durationMs,
-      ...providerLogFields,
-    });
-    return text;
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    const apiLog = (error as { apiLog?: EmbeddedApiLog } | null)?.apiLog;
-    const providerLogFields = extractProviderLogFields(apiLog);
-    writeApiLog({
-      requestId, taskId,
-      createdAt: new Date(startedAt).toISOString(),
-      finishedAt: new Date().toISOString(),
-      latencyMs: Date.now() - startedAt,
-      status: 'failed',
-      functionName: 'pro-prompt-analysis',
-      modelFamily: channels[channels.length - 1]?.familyKey,
-      analysisRequestPrompt: analysisPrompt,
-      analysisRequestPromptHash: hashPrompt(analysisPrompt),
-      apiRequest: apiLog?.requestBody,
-      apiResponse: apiLog?.responseBody,
-      apiMetadata: apiLog?.metadata,
-      errorMessage: cleanErrorMessage(message),
-      errorClass: mapErrorCode(message),
-      imageCount: images.ecommerce.length,
-      referenceImageUrls: referenceImageUrlsOf(images),
-      providerRequestMs: apiLog?.durationMs,
-      ...providerLogFields,
-    });
-    throw error;
-  }
-}
-
-/**
- * 专业模式生图前：让分析模型看参考图 + 已选选项 + 用户补充说明，直接撰写完整提示词（合并了原来的款式分析与选项模板拼接）。
- * 未配置元指令 / 无参考图 / 无可用渠道 / 调用失败 / 返回空结果 → 返回 undefined，由调用方降级为静态模板 + 已选选项拼接
- * （2026-07-02 起降级路径不再调用款式分析——见 resolvePrompt，专业模式的图片理解完全由这一步的整段分析承担，失败就没有）。
- */
-async function resolveProAnalyzedPrompt(images: CategorizedImages, body: TaskSubmitBody, taskId: string): Promise<string | undefined> {
-  const metaInstruction = readProAnalysisPrompt();
-  if (!metaInstruction) return undefined;
-  if (images.ecommerce.length === 0) return undefined;
-  // 按 analysisModelOrder 依次展开每个分析族的可用渠道，族顺序优先、族内再按渠道 order，
-  // 拼成一份跨模型的有序兜底列表交给 analyzeImageStyle：先试的模型失败了才轮到下一个模型。
-  const channels: StyleAnalysisChannel[] = resolveAnalysisFamilyOrder().flatMap(familyKey =>
-    resolveUsableChannels(familyKey).map(c => ({
-      provider: c.channel.provider,
-      realModel: c.channel.realModel,
-      apiKey: c.apiKey,
-      channelId: c.channel.id,
-      baseURL: c.channel.baseURL,
-      familyKey,
-    })));
-  if (channels.length === 0) return undefined;
-
-  const promptConfig = readMaskEditPromptConfig();
-  const analysisPrompt = buildProAnalysisRequestPrompt(metaInstruction, body, promptConfig, buildReferenceUsageText(images, promptConfig));
-  const cacheKey = hashPrompt(`${analysisPrompt}|${images.ecommerce.map(img => img.base64).join('|')}`);
-  let pending = proAnalysisCache.get(cacheKey);
-  if (!pending) {
-    pending = runProAnalysis(images, analysisPrompt, channels, taskId)
-      .catch(error => { proAnalysisCache.delete(cacheKey); throw error; });
-    proAnalysisCache.set(cacheKey, pending);
-  }
-  try {
-    const text = (await pending).trim();
-    return text || undefined;
-  } catch (error) {
-    logTaskError(taskId, 'pro prompt analysis failed, fallback to static template (no style analysis).', error);
-    return undefined;
-  }
-}
-
-/**
- * 统一编排最终提示词：用户提示词优先（通用生图的唯一正常路径，不触发任何分析调用）。
- * 未带提示词时仅在后台仍配置了分析元指令的情况下尝试「整段分析」兜底；
- * 两者都没有则由 buildPrompt 抛出 PROMPT_REQUIRED（提交时已在 validateTaskSubmission 拦截）。
- */
-async function resolvePrompt(images: CategorizedImages, body: TaskSubmitBody, taskId: string): Promise<string> {
-  const override = resolvePromptOverride(body);
-  if (override) return override;
-
-  const analyzed = await resolveProAnalyzedPrompt(images, body, taskId);
-  return analyzed || buildPrompt(body);
 }
 
 function resolveMaskBase64(body: TaskSubmitBody): string {
@@ -955,9 +635,9 @@ async function runGenerationTask(taskId: string, body: TaskSubmitBody) {
       images.ecommerce[0].mimeType = 'image/png';
     }
     resolveResolution(body.aspectRatio || body.aspect_ratio, body.resolution);
-    const prompt = await resolvePrompt(images, body, taskId);
+    const prompt = buildPrompt(body);
     task.prompt = prompt;
-    const parts = buildContentPartsFromPrompt(images, prompt, body);
+    const parts = buildContentPartsFromPrompt(images, prompt);
     task.progress = 45;
     task.updatedAt = Date.now();
     const taskModel = normalizeTaskModel(body);

@@ -2,7 +2,6 @@ import { isSsAdminAuthed } from '../../../server/auth/session';
 import { getConfig, getConfigMeta } from '../../../server/config/configStore';
 import { getPricingMeta } from '../../../server/pricing/pricingStore';
 import { DATA_DIR } from '../../../server/lib/atomicJson';
-import { maskEditPromptFilePath } from '../../../server/promptCatalog';
 import SSAdminLogin from '../SSAdminLogin';
 import { Badge, InfoBar } from '../AdminUI';
 
@@ -29,7 +28,6 @@ export default async function SettingsPage() {
             <dt>渠道配置来源</dt><dd><Badge tone={meta.source === 'file' ? 'success' : 'warning'}>{meta.source === 'file' ? '文件' : '默认配置'}</Badge></dd>
             <dt>渠道配置版本</dt><dd>v{meta.version}</dd>
             <dt>渠道配置文件</dt><dd><code>{meta.filePath}</code></dd>
-            <dt>Prompt 配置文件</dt><dd><code>{maskEditPromptFilePath()}</code></dd>
             <dt>数据目录</dt><dd><code>{DATA_DIR}</code></dd>
           </dl>
         </section>
@@ -54,11 +52,9 @@ export default async function SettingsPage() {
             <thead><tr><th>模块</th><th>能力</th><th>落盘位置</th><th>状态</th></tr></thead>
             <tbody>
               <tr><td>模型渠道配置</td><td>新增、编辑、启停、排序、保存</td><td><code>{meta.filePath}</code></td><td><Badge tone="success">已接入</Badge></td></tr>
-              <tr><td>Prompt 配置</td><td>主 Prompt、AI 整段分析元指令、选项 Prompt 片段增删改</td><td><code>{maskEditPromptFilePath()}</code></td><td><Badge tone="success">已接入</Badge></td></tr>
               <tr><td>队列参数</td><td>最大并发、排队上限、超时在线修改</td><td>-</td><td><Badge tone="neutral">未接入</Badge></td></tr>
               <tr><td>成本 / 积分单价维护</td><td>模型族×供应商×分辨率的成本¥与积分定价（PricingEditor 在线编辑、保存）</td><td><code>{pricingMeta.filePath}</code></td><td><Badge tone="success">已接入</Badge></td></tr>
               <tr><td>扣费 / 退还流水</td><td>用户余额、扣费流水、退还规则、账户体系</td><td>-</td><td><Badge tone="neutral">未接入</Badge></td></tr>
-              <tr><td>Prompt 版本历史</td><td>版本记录、Diff、回滚</td><td>-</td><td><Badge tone="neutral">未接入</Badge></td></tr>
             </tbody>
           </table>
         </div>

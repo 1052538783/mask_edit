@@ -12,10 +12,7 @@ import { computeTotalTokens } from '../src/server/logging/tokens';
 import { deriveRecordStatus } from '../src/services/recordStatus';
 import { DEFAULT_CHANNEL_CONFIG } from '../src/server/config/defaults';
 import { validateChannelConfigFile } from '../src/server/config/schema';
-import { isValidProAnalyzedPrompt, buildSelectedOptionsHintText } from '../src/server/promptAnalysis';
 import { modelToFamily } from '../src/server/pricing/lookup';
-import { getPromptOptionEntries, readMaskEditPromptConfig, validateMaskEditPromptConfig } from '../src/server/promptCatalog';
-import { renderPromptTemplate, validatePromptTemplate } from '../src/server/promptTemplate';
 import { validateModelDisplayConfigFile } from '../src/server/models/schema';
 import { DEFAULT_MODEL_DISPLAY_CONFIG } from '../src/server/models/defaults';
 
@@ -143,7 +140,6 @@ const forbidden: { file: string; text: string }[] = [
   { file: 'src/components/RecordsView/index.tsx', text: '完整 API 请求' },
   { file: 'src/components/RecordsView/index.tsx', text: '完整 API 返回' },
   { file: 'src/app/SSAdmin/logs/LogsViewer.tsx', text: '原始日志 JSON</' },
-  { file: 'src/devtools/LogPanel.tsx', text: '真实上游返回（完整原始）' },
   { file: 'src/app/SSAdmin/cost/CostView.tsx', text: 'Tokens 是模型返回的真实用量' },
 ];
 for (const { file, text } of forbidden) {
@@ -171,11 +167,10 @@ check('generateBananaWithChannels 函数体内不含 image2 式的 param 短路�
   assert.ok(!body.includes('classifyError'), 'generateBananaWithChannels 不应包含 classifyError 短路——各渠道 realModel 不同，一个渠道 model-not-found 不代表其他渠道也失败，必须继续兜底');
 });
 
-check('智能比例优先使用场景构图参考图，缺失时回退首张主图', () => {
+check('智能比例取第一张参考图作为基准', () => {
   const taskStoreSource = readFileSync(path.join(root, 'src/server/taskStore.ts'), 'utf8');
   const adapterSource = readFileSync(path.join(root, 'src/services/geminiApi.ts'), 'utf8');
-  assert.ok(taskStoreSource.includes("images.ecommerce.find(image => image.slot === 'scene') || images.ecommerce[0]"));
-  assert.ok(taskStoreSource.includes('smartAspectSource: img === smartAspectReference'));
+  assert.ok(taskStoreSource.includes('smartAspectSource: index === 0'));
   assert.ok(adapterSource.includes('images.find(image => image.smartAspectSource) || images[0]'));
 });
 
@@ -198,116 +193,7 @@ check('后台停用全部模型时前端不偷偷回退到 banana2', () => {
   assert.ok(appSource.includes('当前没有已启用的生图模型'));
 });
 
-console.log('7) 专业模式「整段提示词分析」— 可用性校验（isValidProAnalyzedPrompt）');
-const FULL_SECTION_TEXT = ['商品类型', '主商品锁定要求', '参考图使用规则', '拍摄方案', '正向提示词', '负向提示词']
-  .map(header => `<${header}>\n内容`).join('\n\n');
-check('建议段头齐全 → 通过', () => assert.equal(isValidProAnalyzedPrompt(FULL_SECTION_TEXT), true));
-check('只有四段但内容可用 → 通过（不再强制章节格式）', () => {
-  const text = ['商品类型', '主商品锁定要求', '参考图使用规则', '拍摄方案'].map(h => `${h}：\n内容`).join('\n\n');
-  assert.equal(isValidProAnalyzedPrompt(text), true);
-});
-check('无段头的完整自然语言提示词 → 通过', () => {
-  const text = '以主商品图为强参考，保持产品本体、颜色、图案、材质和结构一致，生成真实商业摄影质感。';
-  assert.equal(isValidProAnalyzedPrompt(text), true);
-});
-check('空文本 → 不通过', () => assert.equal(isValidProAnalyzedPrompt('   '), false));
-check('只有换行和制表符 → 不通过', () => assert.equal(isValidProAnalyzedPrompt('\n\t  \n'), false));
-check('缺正向/负向提示词段头但有可用内容 → 通过', () => {
-  const text = ['商品类型', '主商品锁定要求', '参考图使用规则', '拍摄方案'].map(h => `<${h}>\n内容`).join('\n\n');
-  assert.equal(isValidProAnalyzedPrompt(text), true);
-});
-check('只有模型返回的一段简短提示词 → 通过', () => {
-  assert.equal(isValidProAnalyzedPrompt('高清电商商品重拍图，干净自然光，主体清晰。'), true);
-});
-
-console.log('8) 已选专业选项清单拼接（buildSelectedOptionsHintText）');
-const OPTION_GROUPS = [
-  { key: 'material', label: '面料材质' },
-  { key: 'photoStyle', label: '拍摄风格' },
-] as const;
-check('选中项按 label：文案 格式拼接，未选组不出现', () => {
-  const text = buildSelectedOptionsHintText(
-    { material: ['棉'], photoStyle: [] },
-    { material: { 棉: '面料：棉，质感自然。' }, photoStyle: { 简约现代风: '风格氛围：简约现代风。' } },
-    OPTION_GROUPS,
-  );
-  assert.equal(text, '面料材质：面料：棉，质感自然。');
-});
-check('全部未选 → 空字符串（不注入无意义的空段）', () => {
-  const text = buildSelectedOptionsHintText({ material: [], photoStyle: [] }, {}, OPTION_GROUPS);
-  assert.equal(text, '');
-});
-check('同一组多选 → 每项各占一行', () => {
-  const text = buildSelectedOptionsHintText(
-    { material: ['棉', '亚麻'], photoStyle: [] },
-    { material: { 棉: '面料：棉。', 亚麻: '面料：亚麻。' }, photoStyle: {} },
-    OPTION_GROUPS,
-  );
-  assert.equal(text, '面料材质：面料：棉。\n面料材质：面料：亚麻。');
-});
-
-console.log('9) Prompt 全量配置化（运行时不得藏业务提示词）');
-check('Prompt 配置 schema v3 包含全部拼装模板', () => {
-  const config = readMaskEditPromptConfig();
-  assert.equal(config.schemaVersion, 3);
-  assert.ok(config.promptAssembly.analysisRequestTemplate.includes('{{metaInstruction}}'));
-  assert.ok(config.promptAssembly.generationRequestTemplate.includes('{{prompt}}'));
-  assert.ok(config.promptAssembly.referenceItemTemplate.includes('{{role}}'));
-});
-check('模板条件区块按变量是否为空控制', () => {
-  const template = 'A{{#if note}}\n说明：{{note}}{{/if}}\nB';
-  assert.equal(renderPromptTemplate(template, { note: '' }), 'A\nB');
-  assert.equal(renderPromptTemplate(template, { note: '自定义' }), 'A\n说明：自定义\nB');
-});
-check('模板中未知变量会在保存时被拒绝', () => {
-  assert.throws(
-    () => validatePromptTemplate('{{known}} {{typo}}', ['known'], 'test'),
-    /unknown variables: typo/,
-  );
-});
-check('生图请求模板支持并校验比例/尺寸变量', () => {
-  validatePromptTemplate('{{aspectRatio}} {{outputSize}} {{outputSpec}} {{resolution}}', ['aspectRatio', 'outputSize', 'outputSpec', 'resolution'], 'generationRequestTemplate');
-  const source = readFileSync(path.join(root, 'src/server/promptCatalog.ts'), 'utf8');
-  for (const variable of ['aspectRatio', 'outputSize', 'outputSpec', 'resolution']) assert.ok(source.includes(`'${variable}'`));
-});
-check('旧页面提交已废弃业务规则变量时自动迁移，不阻断保存', () => {
-  const legacyConfig = structuredClone(readMaskEditPromptConfig()) as any;
-  legacyConfig.promptAssembly.referenceUsageTemplate = '{{#if productConsistencyRule}}{{productConsistencyRule}}\n{{/if}}{{#if sceneRule}}{{sceneRule}}\n{{/if}}{{#if referenceItems}}参考图：\n{{referenceItems}}{{/if}}';
-  legacyConfig.promptAssembly.productConsistencyRule = '旧产品规则';
-  legacyConfig.promptAssembly.sceneWithReferenceRule = '旧场景规则';
-  const normalized = validateMaskEditPromptConfig(legacyConfig);
-  assert.equal(normalized.promptAssembly.referenceUsageTemplate, '{{#if referenceItems}}参考图：\n{{referenceItems}}{{/if}}');
-  assert.ok(!('productConsistencyRule' in normalized.promptAssembly));
-});
-check('taskStore 不再包含主图/场景业务提示词常量', () => {
-  const content = readFileSync(path.join(root, 'src/server/taskStore.ts'), 'utf8');
-  for (const forbiddenText of ['MAIN_PRODUCT_LOCK_TEXT', 'SCENE_REFERENCE_LOCK_TEXT', '产品一致性规则：', '场景一致性规则：', '场景生成规则：']) {
-    assert.ok(!content.includes(forbiddenText), `taskStore 仍包含硬编码提示词：${forbiddenText}`);
-  }
-});
-check('主图与场景图统一读取后台 aiRole，不再按 slot key 覆盖', () => {
-  const content = readFileSync(path.join(root, 'src/server/taskStore.ts'), 'utf8');
-  const start = content.indexOf('function referenceRoleText');
-  const end = content.indexOf('\n}\n', start);
-  const body = content.slice(start, end);
-  assert.ok(body.includes('slot?.aiRole'));
-  assert.ok(!body.includes("slot.key === 'main'"));
-  assert.ok(!body.includes("slot.key === 'scene'"));
-});
-check('通用生图：后台不内置任何业务提示词（无选项组、生图模板只透传用户提示词）', () => {
-  const config = readMaskEditPromptConfig();
-  for (const group of getPromptOptionEntries(config)) {
-    assert.equal(group.options.length, 0, `选项组 ${group.key} 不应再内置任何选项提示词`);
-  }
-  assert.equal(config.promptAssembly.generationRequestTemplate, '{{prompt}}', '生图请求模板必须只透传用户提示词');
-  assert.ok(!('mask_edit.proAnalysis' in config.prompts), '不应再配置分析元指令（分析阶段已关闭）');
-  for (const slot of config.referenceSlots) {
-    assert.equal(slot.aiRole, '', `参考图槽位 ${slot.key} 不应内置 AI 用途文案`);
-    assert.equal(slot.required, false, `参考图槽位 ${slot.key} 应为可选（支持纯文生图）`);
-  }
-});
-
-console.log('10) GPT-Image-2 渠道契约（有图必须 edits + multipart 文件）');
+console.log('7) GPT-Image-2 渠道契约（有图必须 edits + multipart 文件）');
 const imageAdapterPath = path.join(root, 'src/services/geminiApi.ts');
 const imageAdapterSource = readFileSync(imageAdapterPath, 'utf8');
 const openApiSource = readFileSync(path.join(root, 'openapi.yaml'), 'utf8');
@@ -364,7 +250,7 @@ check('百度有图请求严格使用 image[]，并且不发 output_format', () 
 check('API易 Official 不再误发 gpt-image-2-vip，使用 gpt-image-2 + image[]', () => {
   assert.ok(imageAdapterSource.includes("requestProfile === 'official' ? 'gpt-image-2'"));
   assert.ok(imageAdapterSource.includes("requestProfile === 'official' ? 'image[]' : 'image'"));
-  assert.ok(imageAdapterSource.includes("generateWithGptImage2(apiYiKey, parts, aspectRatio, imageSize, outputFormat, 'vip', false, t, 'official')"));
+  assert.ok(imageAdapterSource.includes("generateWithGptImage2(apiYiKey, parts, aspectRatio, imageSize, outputFormat, 'vip', false, t, 'official', maskInlineData)"));
 });
 
 check('URL-only 参考图先受限下载为 File，不得把 URL 字符串塞入 multipart', () => {
@@ -394,7 +280,7 @@ check('每个兜底渠道都调用自己的请求组装器，不复用前一渠�
   }
 });
 
-console.log('11) 异步任务生命周期与结果持久化契约');
+console.log('8) 异步任务生命周期与结果持久化契约');
 const taskStoreSource = readFileSync(path.join(root, 'src/server/taskStore.ts'), 'utf8');
 const taskApiSource = readFileSync(path.join(root, 'src/services/taskApi.ts'), 'utf8');
 check('30 分钟扫描将运行中任务转为 failed/TASK_TIMEOUT，不直接删除', () => {

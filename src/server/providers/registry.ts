@@ -25,12 +25,6 @@ export function resolveUsableChannels(family: string): ResolvedChannel[] {
   return resolveEnabledChannels(family).filter(r => r.hasKey);
 }
 
-/** 取某族默认渠道（isDefault 优先，否则 order 最前的启用项）。 */
-export function resolveDefaultChannel(family: string): ResolvedChannel | null {
-  const enabled = resolveEnabledChannels(family);
-  return enabled.find(r => r.channel.isDefault) || enabled[0] || null;
-}
-
 /** 分析模型族本字段引入前的兼容默认值：仅使用 Gemini 分析族，保持老配置文件行为不变。 */
 const DEFAULT_ANALYSIS_FAMILY_ORDER = ['gemini-3.1-flash-lite-analysis'];
 

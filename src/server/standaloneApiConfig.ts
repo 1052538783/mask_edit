@@ -101,20 +101,3 @@ export function readJsonConfigFile<T>(fileName: string): T {
   }
 }
 
-type MaskEditPromptFile = {
-  prompts?: Record<string, string | string[]>;
-};
-
-function promptValueToText(value: string | string[] | undefined): string {
-  if (Array.isArray(value)) return value.join('\n').trim();
-  return typeof value === 'string' ? value.trim() : '';
-}
-
-export function readPromptForTaskType(taskTypeInput: unknown): string {
-  const taskType = typeof taskTypeInput === 'string' && taskTypeInput.trim() ? taskTypeInput.trim() : DEFAULT_TASK_TYPE;
-  if (taskType !== DEFAULT_TASK_TYPE) throw new Error(`TASK_TYPE_PROMPT_NOT_FOUND:${taskType}`);
-  const promptConfig = readJsonConfigFile<MaskEditPromptFile>('mask_edit.prompts.json');
-  const prompt = promptValueToText(promptConfig.prompts?.[`${DEFAULT_TASK_TYPE}.pro`]);
-  if (!prompt) throw new Error(`TASK_TYPE_PROMPT_NOT_FOUND:${taskType}`);
-  return prompt;
-}

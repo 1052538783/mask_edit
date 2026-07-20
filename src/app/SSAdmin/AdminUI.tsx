@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 type IconName =
-  | 'home' | 'cube' | 'prompt' | 'coins' | 'list' | 'file' | 'settings' | 'clock'
+  | 'home' | 'cube' | 'coins' | 'list' | 'file' | 'settings' | 'clock'
   | 'search' | 'shield' | 'check' | 'info' | 'save' | 'download' | 'refresh'
   | 'plus' | 'edit' | 'trash' | 'copy' | 'eye' | 'play' | 'x' | 'timer'
   | 'database' | 'chart' | 'image' | 'arrowLeft' | 'arrowRight'
@@ -12,7 +12,6 @@ export type { IconName };
 const paths: Record<IconName, ReactNode> = {
   home: <><path d="M3 10.5 12 3l9 7.5" /><path d="M5 9.5V21h5v-6h4v6h5V9.5" /></>,
   cube: <><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z" /><path d="M12 12 4.4 7.8" /><path d="M12 12v8.5" /><path d="m12 12 7.6-4.2" /></>,
-  prompt: <><path d="M4 5h16v12H8l-4 4V5Z" /><path d="M8 9h8" /><path d="M8 13h5" /></>,
   coins: <><ellipse cx="12" cy="6" rx="7" ry="3" /><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6" /><path d="M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6" /></>,
   list: <><path d="M8 6h13" /><path d="M8 12h13" /><path d="M8 18h13" /><path d="M3 6h.01" /><path d="M3 12h.01" /><path d="M3 18h.01" /></>,
   file: <><path d="M6 3h9l3 3v15H6V3Z" /><path d="M14 3v5h4" /><path d="M9 13h6" /><path d="M9 17h6" /></>,

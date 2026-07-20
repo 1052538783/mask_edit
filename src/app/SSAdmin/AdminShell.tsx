@@ -9,12 +9,10 @@ const nav = [
   { href: '/SSAdmin', label: '概览', icon: 'home' as const },
   { href: '/SSAdmin/channels', label: '模型渠道配置', icon: 'cube' as const },
   { href: '/SSAdmin/models', label: '前端模型配置', icon: 'sliders' as const },
-  { href: '/SSAdmin/prompt', label: 'Prompt配置', icon: 'prompt' as const },
   { href: '/SSAdmin/cost', label: '成本 / 积分配置', icon: 'coins' as const },
   { href: '/SSAdmin/tasks', label: '任务队列', icon: 'list' as const },
   { href: '/SSAdmin/logs', label: 'API日志', icon: 'file' as const },
   { href: '/SSAdmin/settings', label: '全局设置', icon: 'settings' as const },
-  { href: '/SSAdmin/prompt-history', label: 'Prompt版本历史', icon: 'clock' as const },
 ];
 
 const titles: Record<string, string> = {
@@ -22,12 +20,10 @@ const titles: Record<string, string> = {
   '/SSAdmin/channels': '模型渠道配置',
   '/SSAdmin/channels/edit': '模型渠道配置 / 渠道新增 / 编辑',
   '/SSAdmin/models': '前端模型配置',
-  '/SSAdmin/prompt': 'Prompt配置',
   '/SSAdmin/cost': '成本 / 积分配置',
   '/SSAdmin/tasks': '任务队列',
   '/SSAdmin/logs': 'API日志',
   '/SSAdmin/settings': '全局设置',
-  '/SSAdmin/prompt-history': 'Prompt版本历史',
 };
 
 function isActive(pathname: string, href: string) {

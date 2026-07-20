@@ -156,67 +156,6 @@ export async function createThumbnail(
   });
 }
 
-/**
- * base64 转 Blob
- */
-function base64ToBlob(base64: string, mimeType: string): Blob {
-  const byteCharacters = atob(base64);
-  const byteArrays: ArrayBuffer[] = [];
-
-  for (let offset = 0; offset < byteCharacters.length; offset += 512) {
-    const slice = byteCharacters.slice(offset, offset + 512);
-    const byteNumbers = new Array(slice.length);
-    for (let i = 0; i < slice.length; i++) {
-      byteNumbers[i] = slice.charCodeAt(i);
-    }
-    const uint8 = new Uint8Array(byteNumbers);
-    byteArrays.push(uint8.buffer as ArrayBuffer);
-  }
-
-  return new Blob(byteArrays, { type: mimeType });
-}
-
-/**
- * 下载 base64 图片
- */
-export function downloadBase64Image(
-  base64: string,
-  mimeType: string,
-  filename: string
-): void {
-  if (isRemoteImageResult(base64, mimeType)) {
-    const a = document.createElement('a');
-    a.href = base64;
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    return;
-  }
-
-  if (base64.startsWith('data:image/')) {
-    const a = document.createElement('a');
-    a.href = base64;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    return;
-  }
-
-  const blob = base64ToBlob(base64, mimeType);
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-}
-
 export function isRemoteImageResult(image: string, mimeType: string): boolean {
   return mimeType === 'image/url' || /^https?:\/\//.test(image);
 }

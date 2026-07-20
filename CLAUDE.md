@@ -2,7 +2,7 @@
 
 本项目根目录下的 `PROJECT.md` 是一份**持续更新的整体说明文档**，覆盖前端（`src/App.tsx`、`src/components/`）、后端（`src/app/` 路由 + `src/server/`）、Mask 强制合成管线（`src/server/mask/banana2Mask.ts`）、SSAdmin 运营后台、各渠道配置、环境变量、脚本等全部逻辑，供人和 AI 快速理解整个项目。
 
-> 2026-07-17 起项目底座为 Next.js 16 + React 19 + TypeScript；旧版（Express `server.js` + 静态 `public/`）已整体归档于 `legacy/`，仅备查、不运行、不维护。
+> 2026-07-17 起项目底座为 Next.js 16 + React 19 + TypeScript（原 Express `server.js` + 静态 `public/` 旧版已于 2026-07-20 彻底移除，不再保留归档）。
 
 **强制规则**：只要在本次会话中修改了以下内容，必须在同一次改动里同步更新 `PROJECT.md` 的对应章节，并在文末「最近更新」区追加一行（格式：`YYYY-MM-DD · 一句话摘要 · 涉及章节`）：
 
