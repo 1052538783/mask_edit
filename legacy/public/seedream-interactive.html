@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Seedream 5.0 Pro 交互编辑（原型）</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f5f6f8;
+        --panel: #ffffff;
+        --border: #dfe3e8;
+        --text: #1b1f24;
+        --muted: #6b7280;
+        --accent: #ff432a;
+        --accent-soft: rgba(255, 67, 42, 0.12);
+        --mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #14161a;
+          --panel: #1d2025;
+          --border: #33383f;
+          --text: #e7e9ec;
+          --muted: #9aa1ab;
+          --accent-soft: rgba(255, 67, 42, 0.2);
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
+        font-size: 14px;
+        line-height: 1.5;
+      }
+      .page {
+        max-width: 1600px;
+        margin: 0 auto;
+        padding: 24px 20px 64px;
+      }
+      header.top {
+        margin-bottom: 20px;
+      }
+      header.top h1 {
+        font-size: 20px;
+        margin: 0 0 6px;
+      }
+      header.top p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 13px;
+        max-width: 780px;
+      }
+      .notice {
+        background: var(--accent-soft);
+        border: 1px solid var(--accent);
+        border-radius: 8px;
+        padding: 10px 14px;
+        font-size: 12.5px;
+        color: var(--text);
+        margin: 14px 0 22px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 20px;
+      }
+      @media (max-width: 960px) {
+        .grid { grid-template-columns: 1fr; }
+      }
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 16px;
+        margin-bottom: 16px;
+      }
+      .panel h2 {
+        font-size: 13px;
+        margin: 0 0 10px;
+        color: var(--muted);
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+      }
+      .upload-zone {
+        border: 1.5px dashed var(--border);
+        border-radius: 8px;
+        padding: 16px;
+        text-align: center;
+        color: var(--muted);
+        cursor: pointer;
+      }
+      .upload-zone.dragover {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+      #imagesRow {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 14px;
+        margin-top: 14px;
+      }
+      .image-tile {
+        width: min(720px, 100%);
+        flex: 1 1 480px;
+      }
+      .image-tile .tile-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 6px;
+      }
+      .image-tile .tile-label {
+        font-family: var(--mono);
+        font-weight: 600;
+        color: var(--accent);
+        font-size: 13px;
+      }
+      .image-tile .tile-remove {
+        border: none;
+        background: none;
+        color: var(--muted);
+        cursor: pointer;
+        font-size: 12px;
+      }
+      .image-tile .tile-canvas-wrap {
+        position: relative;
+        line-height: 0;
+      }
+      .image-tile canvas {
+        max-width: 100%;
+        height: auto;
+        display: block;
+        border-radius: 6px;
+        border: 1px solid var(--border);
+      }
+      .image-tile .overlay-canvas {
+        position: absolute;
+        top: 0;
+        left: 0;
+        border: none !important;
+        cursor: crosshair;
+      }
+      .mode-row {
+        display: flex;
+        gap: 8px;
+        margin-top: 14px;
+      }
+      .mode-btn {
+        flex: 1;
+        padding: 8px 10px;
+        border-radius: 6px;
+        border: 1px solid var(--border);
+        background: transparent;
+        color: var(--text);
+        cursor: pointer;
+        font-size: 13px;
+      }
+      .mode-btn.active {
+        border-color: var(--accent);
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-weight: 600;
+      }
+      .chip-list {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 12px;
+      }
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background: var(--accent-soft);
+        border: 1px solid var(--accent);
+        color: var(--accent);
+        border-radius: 999px;
+        padding: 3px 6px 3px 10px;
+        font-family: var(--mono);
+        font-size: 11.5px;
+      }
+      .chip button {
+        border: none;
+        background: none;
+        color: inherit;
+        cursor: pointer;
+        font-size: 13px;
+        line-height: 1;
+        padding: 2px;
+      }
+      textarea#promptInput {
+        width: 100%;
+        min-height: 96px;
+        resize: vertical;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 10px 12px;
+        background: var(--bg);
+        color: var(--text);
+        font-size: 14px;
+        font-family: inherit;
+      }
+      .row {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        margin-top: 10px;
+        flex-wrap: wrap;
+      }
+      select, .btn {
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 7px 12px;
+        background: var(--panel);
+        color: var(--text);
+        font-size: 13px;
+      }
+      .btn.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+        cursor: pointer;
+        font-weight: 600;
+        padding: 9px 18px;
+      }
+      .btn.primary:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      .btn.ghost {
+        cursor: pointer;
+      }
+      #status {
+        margin-top: 10px;
+        font-size: 12.5px;
+        color: var(--muted);
+        min-height: 18px;
+      }
+      #status.error { color: var(--accent); }
+      .thumb-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+      .thumb-row figure {
+        margin: 0;
+        width: 90px;
+      }
+      .thumb-row img {
+        width: 100%;
+        border-radius: 6px;
+        border: 1px solid var(--border);
+        display: block;
+      }
+      .thumb-row figcaption {
+        font-size: 11px;
+        color: var(--muted);
+        text-align: center;
+        font-family: var(--mono);
+      }
+      #afterImg {
+        width: 100%;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        display: block;
+      }
+      pre#requestDetail {
+        white-space: pre-wrap;
+        word-break: break-all;
+        font-family: var(--mono);
+        font-size: 12px;
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 12px;
+        max-height: 320px;
+        overflow: auto;
+      }
+      .hint {
+        font-size: 12px;
+        color: var(--muted);
+        margin-top: 6px;
+      }
+      .mode-switch {
+        display: inline-flex;
+        gap: 2px;
+        padding: 3px;
+        border-radius: 999px;
+        background: var(--bg);
+        border: 1px solid var(--border);
+        margin-bottom: 16px;
+      }
+      .mode-switch-item {
+        padding: 6px 14px;
+        border-radius: 999px;
+        font-size: 12.5px;
+        font-weight: 500;
+        color: var(--muted);
+        text-decoration: none;
+        white-space: nowrap;
+        transition: background .15s, color .15s;
+      }
+      .mode-switch-item:hover { color: var(--text); }
+      .mode-switch-item.is-active {
+        background: var(--panel);
+        color: var(--text);
+        font-weight: 600;
+        box-shadow: 0 0 0 1px var(--border);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <nav class="mode-switch" aria-label="编辑模式切换">
+        <a href="/" class="mode-switch-item">画笔编辑</a>
+        <a href="/seedream-interactive.html" class="mode-switch-item is-active">交互编辑（坐标标注）</a>
+      </nav>
+      <header class="top">
+        <h1>Seedream 5.0 Pro 交互编辑（独立原型）</h1>
+        <p>
+          按官方「交互编辑指南」实现：点选或框选目标区域 → 转换为 0~999
+          归一化坐标 → 以 <code>&lt;point&gt;</code> / <code>&lt;bbox&gt;</code>
+          文本标记插入到下方可编辑的 Prompt 中 → 图片与该 Prompt 一起发给模型，
+          由模型自行按坐标语义完成局部编辑，支持跨图（图1/图2…）引用。这是一个
+          独立原型页面，不接入主 Mask 编辑流程，也不做任何服务端强制合成。
+        </p>
+      </header>
+
+      <div class="notice">
+        画布上叠加的红色圆点 / 矩形框仅供你自己核对坐标位置，<strong>只画在浏览器叠加层里，从不会被合成进上传的图片</strong>；
+        真正发给模型的只有你上传的原始图片 + 下方文本框里的坐标 token（原样发送，不做任何拼接或改写）。图片按添加顺序对应
+        Prompt 里的 图1、图2……
+      </div>
+
+      <div class="panel">
+        <h2>1. 上传图片（可添加多张，各自独立点选/框选）</h2>
+        <div class="upload-zone" id="uploadZone">
+          点击添加图片，或拖拽 / 粘贴到此处
+          <input type="file" id="fileInput" accept="image/*" multiple hidden />
+        </div>
+        <div id="imagesRow"></div>
+        <div class="mode-row" id="modeRow" style="display: none">
+          <button type="button" class="mode-btn active" data-mode="point">点选（单点）</button>
+          <button type="button" class="mode-btn" data-mode="bbox">框选（拖拽画框）</button>
+          <button type="button" class="btn ghost" id="clearAnnotations">清空标注</button>
+        </div>
+        <div class="chip-list" id="chipList"></div>
+      </div>
+
+      <div class="grid">
+        <div>
+          <div class="panel">
+            <h2>2. Prompt（坐标 token 会插入到光标处，随时可编辑/删除）</h2>
+            <textarea
+              id="promptInput"
+              placeholder="例如：将图1&lt;bbox&gt;179 283 796 986&lt;/bbox&gt;的主体放到图2&lt;bbox&gt;118 331 933 871&lt;/bbox&gt;位置"
+            ></textarea>
+            <div class="row">
+              <label for="sizeSelect" class="hint">输出分辨率</label>
+              <select id="sizeSelect">
+                <option value="1K">1K</option>
+                <option value="2K" selected>2K</option>
+              </select>
+              <button type="button" class="btn primary" id="generateButton" disabled>
+                生成
+              </button>
+            </div>
+            <div id="status"></div>
+          </div>
+        </div>
+
+        <div>
+          <div class="panel" id="resultPanel" style="display: none">
+            <h2>3. 生成结果</h2>
+            <div class="thumb-row" id="inputThumbs"></div>
+            <img id="afterImg" alt="生成结果" />
+          </div>
+
+          <div class="panel" id="detailPanel" style="display: none">
+            <h2>实际发给模型的请求（透明展示，不隐藏任何字段）</h2>
+            <pre id="requestDetail"></pre>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script src="seedream-interactive.js"></script>
+  </body>
+</html>

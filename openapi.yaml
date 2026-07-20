@@ -1,0 +1,339 @@
+openapi: 3.1.0
+info:
+  title: 局部编辑（mask-editor）API
+  version: 2026-07-14.2
+  description: |
+    供 C# 稳定版重构对照的契约。任务状态为小写 pending/processing/success/failed/expired。
+    稳定版必须使用数据库与持久队列；本 Node 参考的单机 JSON 不是多实例队列。
+servers:
+  - url: http://localhost:6767
+x-upstream-contracts:
+  baiduGptImage2:
+    evidenceLevel: account-specific-contract-requires-production-e2e
+    withReferences: /images/edits
+    withoutReferences: /images/generations
+    requestEncoding: multipart/form-data
+    referenceField: image[]
+    note: 带任意 dataUrl 或 URL 参考图时，服务端必须先安全转换为文件，再按原顺序上传；不得降级为文生图。
+x-smart-aspect-ratio-contract:
+  value: smart
+  sourcePriority: [scene-reference, first-main-reference]
+  note: 存在 slot=scene 的场景构图参考图时必须跟随其画幅；否则跟随排序后的第一张主商品参考图。不得机械使用请求数组第一张而忽略 slot 语义。
+x-prompt-template-variables:
+  generationRequestTemplate: [prompt, referenceUsage, aspectRatio, outputSize, outputSpec, resolution]
+  analysisRequestTemplate: [metaInstruction, basePrompt, referenceUsage, selectedOptions, customOptions, userNote]
+  validation: 未知变量、拼写错误、非法语法或未闭合条件块必须拒绝保存。
+paths:
+  /task/submit:
+    post:
+      summary: 提交异步生图任务
+      operationId: submitGenerationTask
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: false
+          schema: { type: string, format: uuid }
+          description: C# 稳定版必须实现唯一约束；当前 Node 参考尚未去重。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GenerationTaskRequest' }
+          multipart/form-data:
+            schema:
+              type: object
+              required: [model, image]
+              properties:
+                model: { $ref: '#/components/schemas/GenerationModel' }
+                image: { type: string, format: binary }
+                aspectRatio: { type: string, default: smart, description: smart 优先跟随 slot=scene 的场景构图图；没有场景图时跟随首张主商品图 }
+                imageSize: { type: string, enum: [1K, 2K, 4K], default: 2K }
+                prompt: { type: string }
+      responses:
+        '200':
+          description: 已接受
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [taskId, status, queryUrl]
+                        properties:
+                          taskId: { type: string, format: uuid }
+                          status: { const: pending }
+                          queryUrl: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '503':
+          description: 任务记录持久化失败；服务端未启动上游请求
+  /task/query:
+    get:
+      summary: 查询异步生图任务
+      operationId: queryGenerationTask
+      parameters:
+        - in: query
+          name: taskId
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 任务快照
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/TaskSnapshot' }
+        '404':
+          description: 任务不存在或终态保留期已过
+  /api/frontend-config:
+    get:
+      summary: 返回前端可见的已启用模型
+      responses:
+        '200': { description: OK }
+  /api/prompts/catalog:
+    get:
+      summary: 获取参考图槽位与业务选项目录
+      responses:
+        '200': { description: OK }
+  /api/prompts/build:
+    post:
+      summary: 只做静态模板拼装预览，不调用付费模型
+      responses:
+        '200': { description: OK }
+  /api/ssadmin/prompts:
+    get:
+      security: [{ ssAdminCookie: [] }]
+      summary: 提示词当前版本与不可变历史
+      responses: { '200': { description: OK }, '401': { $ref: '#/components/responses/Unauthorized' } }
+    put:
+      security: [{ ssAdminCookie: [] }]
+      summary: 保存并立即发布新版本
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [config, reason]
+              properties:
+                config: { type: object }
+                reason: { type: string, description: 至少 4 个汉字 }
+                copiedFromVersion: { type: integer }
+      responses: { '200': { description: OK }, '400': { $ref: '#/components/responses/BadRequest' } }
+    post:
+      security: [{ ssAdminCookie: [] }]
+      summary: 恢复历史快照并生成新版本
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, reason]
+              properties:
+                version: { type: integer }
+                reason: { type: string, description: 至少 4 个汉字 }
+      responses: { '200': { description: OK }, '400': { $ref: '#/components/responses/BadRequest' } }
+  /api/ssadmin/models:
+    get:
+      security: [{ ssAdminCookie: [] }]
+      summary: 模型展示配置与审计历史
+      responses: { '200': { description: OK } }
+    put:
+      security: [{ ssAdminCookie: [] }]
+      summary: 保存模型启停/排序/默认值
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [config, reason]
+              properties:
+                config: { $ref: '#/components/schemas/ModelDisplayConfigFile' }
+                reason: { type: string, description: 至少 4 个汉字 }
+      responses: { '200': { description: OK }, '400': { $ref: '#/components/responses/BadRequest' } }
+  /api/ssadmin/config:
+    get:
+      security: [{ ssAdminCookie: [] }]
+      summary: 渠道配置、版本、Key 状态与近期成功率
+      responses: { '200': { description: OK } }
+    put:
+      security: [{ ssAdminCookie: [] }]
+      summary: 保存新渠道配置版本
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [config, reason]
+              properties:
+                config: { $ref: '#/components/schemas/ChannelConfigFile' }
+                reason: { type: string, description: 至少 4 个汉字 }
+      responses: { '200': { description: OK }, '400': { $ref: '#/components/responses/BadRequest' } }
+    post:
+      security: [{ ssAdminCookie: [] }]
+      summary: 恢复历史渠道配置并生成新版本
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, reason]
+              properties:
+                version: { type: integer }
+                reason: { type: string, description: 至少 4 个汉字 }
+      responses: { '200': { description: OK }, '400': { $ref: '#/components/responses/BadRequest' } }
+components:
+  securitySchemes:
+    ssAdminCookie:
+      type: apiKey
+      in: cookie
+      name: ss_admin
+  schemas:
+    GenerationModel:
+      type: string
+      enum: [image2, banana2, banana2pro, seedream5pro]
+      description: 能力枚举不代表运行时已启用；服务端必须按模型后台配置校验。当前默认配置停用 image2。
+    ReferenceImage:
+      type: object
+      required: [id, mimeType]
+      anyOf:
+        - required: [base64]
+        - required: [cosUrl]
+      properties:
+        id: { type: string }
+        slot: { type: string, examples: [main, scene], description: 智能比例下 scene 的画幅优先于 main }
+        base64: { type: string, description: 纯 base64，不带 data URL 头 }
+        mimeType: { type: string, enum: [image/jpeg, image/png, image/webp] }
+        cosUrl: { type: string, format: uri }
+        cosKey: { type: string }
+        role: { type: string }
+    GenerationTaskRequest:
+      type: object
+      required: [model, images]
+      properties:
+        taskType: { type: string, const: mask_edit }
+        requestId: { type: string, description: 业务请求 ID；C# 版应作为幂等键 }
+        model: { $ref: '#/components/schemas/GenerationModel' }
+        images:
+          type: object
+          required: [ecommerce]
+          properties:
+            ecommerce:
+              type: array
+              minItems: 1
+              maxItems: 8
+              items: { $ref: '#/components/schemas/ReferenceImage' }
+        prompt: { type: string, description: 手动最终提示词覆盖；有值时跳过分析模型 }
+        optionKeys: { type: object, additionalProperties: true }
+        customOptions: { type: object, additionalProperties: { type: string } }
+        userNote: { type: string }
+        aspectRatio: { type: string, default: smart, description: smart 优先跟随 slot=scene 的场景构图图；没有场景图时跟随首张主商品图 }
+        imageSize: { type: string, enum: [1K, 2K, 4K], default: 2K }
+        resolution: { type: string, default: auto }
+        outputFormat: { type: string, enum: [png, jpeg, webp], default: png }
+    ModelDisplayConfig:
+      type: object
+      required: [modelKey, familyKey, displayName, shortName, description, enabled, sortOrder, defaultResolution, defaultAspectRatio]
+      properties:
+        modelKey: { $ref: '#/components/schemas/GenerationModel' }
+        familyKey: { type: string }
+        displayName: { type: string }
+        shortName: { type: string }
+        description: { type: string }
+        enabled: { type: boolean }
+        sortOrder: { type: number }
+        defaultResolution: { type: string, enum: [1K, 2K, 4K] }
+        defaultAspectRatio: { type: string }
+    ModelDisplayConfigFile:
+      type: object
+      required: [version, updatedAt, updatedBy, models]
+      properties:
+        version: { type: integer }
+        updatedAt: { type: string, format: date-time }
+        updatedBy: { type: string }
+        models:
+          type: array
+          items: { $ref: '#/components/schemas/ModelDisplayConfig' }
+    ChannelConfig:
+      type: object
+      required: [id, provider, providerDisplayName, frontendName, realModel, baseURL, apiKeyEnv, enabled, isDefault, order, timeoutMs, maxRetries, inputForms, outputFormats, supportsSmartRatio, note, costDescription, disabledReason]
+      properties:
+        id: { type: string }
+        provider: { type: string, enum: [bananarouter, apiyi, mtuo, baidu, volcengine] }
+        providerDisplayName: { type: string }
+        frontendName: { type: string }
+        realModel: { type: string }
+        baseURL: { type: string, format: uri, description: 必须匹配服务端受控 provider HTTPS host 白名单 }
+        apiKeyEnv: { type: string, description: 必须匹配该 provider 的受控密钥引用白名单；不得读取任意环境变量 }
+        enabled: { type: boolean }
+        isDefault: { type: boolean }
+        order: { type: number }
+        timeoutMs: { type: integer, minimum: 1 }
+        maxRetries: { type: integer, minimum: 0 }
+        inputForms:
+          type: array
+          items: { type: string, enum: [text, file, base64, url, multipart] }
+        outputFormats: { type: array, items: { type: string } }
+        supportsSmartRatio: { type: boolean }
+        note: { type: string }
+        costDescription: { type: string }
+        disabledReason: { type: string }
+    FamilyConfig:
+      type: object
+      required: [frontendName, channels]
+      properties:
+        frontendName: { type: string }
+        channels:
+          type: array
+          items: { $ref: '#/components/schemas/ChannelConfig' }
+    ChannelConfigFile:
+      type: object
+      required: [version, updatedAt, families]
+      properties:
+        version: { type: integer }
+        updatedAt: { type: string, format: date-time }
+        families:
+          type: object
+          additionalProperties: { $ref: '#/components/schemas/FamilyConfig' }
+    TaskStatus:
+      type: string
+      enum: [pending, processing, success, failed, expired]
+    TaskSnapshot:
+      type: object
+      required: [taskId, status, progress]
+      properties:
+        taskId: { type: string }
+        status: { $ref: '#/components/schemas/TaskStatus' }
+        progress: { type: integer, minimum: 0, maximum: 100 }
+        images: { type: [array, 'null'], items: { type: string } }
+        results: { type: [array, 'null'], items: { type: object } }
+        prompt: { type: [string, 'null'] }
+        error:
+          oneOf:
+            - type: 'null'
+            - type: string
+            - type: object
+              properties: { code: { type: string }, message: { type: string } }
+    ApiEnvelope:
+      type: object
+      required: [success, code, message]
+      properties:
+        success: { type: boolean }
+        code: { type: integer }
+        message: { type: string }
+        data: {}
+  responses:
+    BadRequest:
+      description: 请求或配置不合法
+    Unauthorized:
+      description: 未登录 SSAdmin

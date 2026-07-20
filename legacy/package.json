@@ -1,0 +1,23 @@
+{
+  "name": "openai-image-mask-demo",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "OpenAI Responses API image editing with a browser-drawn mask",
+  "scripts": {
+    "dev": "node --watch-path=server.js --watch-path=lib --watch-path=.env server.js",
+    "start": "node server.js",
+    "check": "node --check server.js && node --check lib/banana2-mask.js && node --check lib/seedream.js && node --check lib/cos-upload.js && node --check public/app.js && node --check scripts/baidu-channel-probe.mjs && node --check scripts/banana2-pipeline-check.mjs && node --check scripts/seedream-pipeline-check.mjs",
+    "test:banana2": "node scripts/banana2-pipeline-check.mjs",
+    "test:seedream": "node scripts/seedream-pipeline-check.mjs",
+    "probe:baidu": "node scripts/baidu-channel-probe.mjs"
+  },
+  "dependencies": {
+    "cos-nodejs-sdk-v5": "^3.0.0",
+    "dotenv": "latest",
+    "express": "latest",
+    "multer": "latest",
+    "openai": "latest",
+    "pngjs": "^7.0.0"
+  }
+}

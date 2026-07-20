@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="三笙AI 图片局部重绘工具" />
+    <title>三笙AI · 图片局部重绘</title>
+    <link rel="stylesheet" href="/styles.css?v=ux-3" />
+  </head>
+  <body>
+    <header class="app-bar">
+      <div class="app-bar-inner">
+        <div class="app-bar-left">
+          <a class="brand" href="#" aria-label="三笙AI 首页">
+            <span class="brand-mark">S</span>
+            <span><strong>三笙AI</strong><small>图片局部重绘</small></span>
+          </a>
+          <nav class="mode-switch" aria-label="编辑模式切换">
+            <a href="/" class="mode-switch-item is-active">画笔编辑</a>
+            <a href="/seedream-interactive.html" class="mode-switch-item">交互编辑（坐标标注）</a>
+          </nav>
+        </div>
+        <div class="app-actions">
+          <button class="status" id="apiStatus" type="button" title="查看 / 切换模型渠道"><span></span><b>检查服务配置…</b></button>
+          <button class="icon-button" id="themeToggle" type="button" title="切换主题" aria-label="切换主题">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9Z"/></svg>
+          </button>
+          <button class="button outline-button" id="debugShortcut" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9m5 10V5m5 14v-7m5 7V3"/></svg>
+            API 日志
+          </button>
+          <button class="button outline-button" id="settingsButton" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-1.42 1.42-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V20h-2v-.48A1.7 1.7 0 0 0 12.38 18a1.7 1.7 0 0 0-1.88.34l-.06.06-1.42-1.42.06-.06A1.7 1.7 0 0 0 9.42 15a1.7 1.7 0 0 0-1.56-1.03H7.4v-2h.46A1.7 1.7 0 0 0 9.42 11a1.7 1.7 0 0 0-.34-1.88l-.06-.06 1.42-1.42.06.06A1.7 1.7 0 0 0 12.38 8a1.7 1.7 0 0 0 1.03-1.56V6h2v.44A1.7 1.7 0 0 0 16.44 8a1.7 1.7 0 0 0 1.88-.34l.06-.06 1.42 1.42-.06.06A1.7 1.7 0 0 0 19.4 11a1.7 1.7 0 0 0 1.56 1.03h.44v2h-.44A1.7 1.7 0 0 0 19.4 15Z"/></svg>
+            设置
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="tool-shell">
+      <div class="workspace">
+        <aside class="sidebar panel">
+          <button class="selected-provider" id="selectedProviderButton" type="button">
+            <span class="model-icon">AI</span>
+            <span><small>模型渠道</small><strong id="selectedProviderName">读取中…</strong><em id="selectedProviderModel">gpt-image-2</em></span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+
+          <form id="editForm">
+            <label class="field">
+              <span>编辑提示词 <i>必填</i></span>
+              <textarea id="prompt" name="prompt" rows="6" placeholder="例如：在标记区域放入一盏暖黄色的台灯，保持原有光影和摄影风格。" required></textarea>
+              <small>尽量描述主体、材质、颜色和需要保持的内容。</small>
+            </label>
+
+            <label class="field reference-field">
+              <span>参考图 <em class="tag-experimental">实验</em></span>
+              <div class="reference-upload" id="referenceUpload">
+                <img class="reference-thumb hidden" id="referenceThumb" alt="参考图预览" />
+                <label class="button secondary-button reference-upload-button">
+                  选择参考图
+                  <input id="referenceInput" type="file" accept="image/*" hidden />
+                </label>
+                <button class="text-button danger-text hidden" id="removeReferenceButton" type="button">移除</button>
+              </div>
+              <small>可选。点击或拖入图片，让模型把参考图的内容/风格融合进标记区域；提示词里可用"参考图"指代它。各渠道支持程度不同，请结合 API 日志核对。</small>
+            </label>
+
+            <label class="field">
+              <span>生成质量</span>
+              <select id="quality" name="quality">
+                <option value="low">Low · 快速预览</option>
+                <option value="medium" selected>Medium · 推荐</option>
+                <option value="high">High · 最终效果</option>
+                <option value="auto">Auto · 自动选择</option>
+              </select>
+            </label>
+
+            <section class="banana2-options hidden" id="banana2Options">
+              <div class="banana2-options-head">
+                <span><b>服务端蒙版管线</b><small>模型生成后再由服务端强制合成</small></span>
+                <span class="pipeline-badge">像素约束</span>
+              </div>
+              <div class="banana2-option-grid">
+                <label class="mini-field">
+                  <span>模型输出分辨率</span>
+                  <select id="banana2ImageSize">
+                    <option value="1K">1K · 快速</option>
+                    <option value="2K" selected>2K · 推荐</option>
+                    <option value="4K">4K · 高质量</option>
+                  </select>
+                </label>
+                <label class="mini-field range-field">
+                  <span>Alpha 阈值 <output id="banana2ThresholdValue">127</output></span>
+                  <input id="banana2AlphaThreshold" type="range" min="0" max="254" value="127" />
+                </label>
+              </div>
+              <p class="banana2-note">发给模型的提示词就是你输入的原文，不做任何拼接或改写；始终发送完整原图（不裁剪）、始终严格按 Mask 强制合成（Mask 外字节零改动），这两点固定不可调。</p>
+            </section>
+
+            <button class="generate-button" id="submitButton" type="submit" disabled>
+              <span>生成局部编辑</span>
+              <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5"/></svg>
+            </button>
+            <p class="form-message" id="formMessage" role="status"></p>
+          </form>
+          <p class="safety-note">内容由 AI 生成，请遵守相关法律法规与渠道使用规范。API Key 始终保留在服务端。</p>
+        </aside>
+
+        <div class="main-col">
+          <section class="editor-card panel">
+            <div class="panel-head">
+              <div class="panel-title">
+                <div><h1>选择与涂抹</h1><p>上传图片后用画笔标记要修改的区域，模型只改你圈出的地方</p></div>
+              </div>
+              <label class="button upload-button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5M5 15v4h14v-4"/></svg>
+                选择图片
+                <input id="fileInput" type="file" accept="image/*" />
+              </label>
+            </div>
+
+            <div class="canvas-wrap" id="canvasWrap">
+              <div class="empty-state" id="emptyState">
+                <div class="upload-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16.5V19h16v-2.5M12 4v10m0-10L7.5 8.5M12 4l4.5 4.5"/></svg></div>
+                <strong>拖入、选择或 ⌘V 粘贴一张图片开始编辑</strong>
+                <span>支持 PNG、JPG、WebP，服务端会统一转换为 PNG</span>
+              </div>
+              <canvas id="imageCanvas"></canvas>
+              <canvas id="selectionCanvas"></canvas>
+              <div class="brush-cursor hidden" id="brushCursor" aria-hidden="true"></div>
+            </div>
+
+            <div class="toolbar">
+              <div class="segmented" aria-label="画笔模式">
+                <button class="active" id="paintButton" type="button" title="标记区域（快捷键 B）">标记区域</button>
+                <button id="eraseButton" type="button" title="擦除标记（快捷键 E）">擦除标记</button>
+              </div>
+              <label class="size-control" title="调整画笔大小（快捷键 [ 和 ]）">
+                <span>画笔</span>
+                <input id="brushSize" type="range" min="8" max="180" value="56" />
+                <output id="brushValue">56</output>
+              </label>
+              <div class="toolbar-actions">
+                <button class="text-button" id="undoButton" type="button" disabled title="撤销（⌘Z）">撤销</button>
+                <button class="text-button" id="redoButton" type="button" disabled title="重做（⇧⌘Z）">重做</button>
+                <button class="text-button danger-text" id="clearButton" type="button" disabled>清空</button>
+                <button class="button outline-button mask-button" id="previewMaskButton" type="button" disabled>预览 Mask</button>
+              </div>
+            </div>
+            <p class="info-strip">快捷键：B 标记 · E 擦除 · [ ] 调整画笔 · ⌘Z 撤销 · ⇧⌘Z 重做 · 标记区域导出为透明像素</p>
+          </section>
+
+          <section class="result-card panel hidden" id="resultCard">
+            <div class="panel-head">
+              <div class="panel-title">
+                <div><h2>编辑结果</h2><p>拖动中线对比编辑前后</p></div>
+              </div>
+              <div class="result-actions">
+                <button class="button secondary-button" id="continueEditButton" type="button" title="把编辑结果作为新的原图，继续叠加修改">用结果继续编辑</button>
+                <a class="button primary-button" id="downloadButton" download="image-mask-result.png">下载 PNG</a>
+              </div>
+            </div>
+            <div class="compare-slider" id="compareSlider">
+              <img id="beforeImage" alt="编辑前" />
+              <div class="compare-after" id="compareAfter"><img id="resultImage" alt="局部编辑结果" /></div>
+              <div class="compare-handle" id="compareHandle" aria-hidden="true"><span>◂ ▸</span></div>
+              <input class="compare-range" id="compareRange" type="range" min="0" max="100" value="50" aria-label="拖动对比编辑前后" />
+              <span class="compare-tag compare-tag-before">编辑前</span>
+              <span class="compare-tag compare-tag-after">编辑后</span>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <div class="drawer-overlay" id="debugOverlay"></div>
+    <aside class="drawer" id="apiDebugCard" aria-label="API 请求检查器" aria-hidden="true">
+      <header class="drawer-head">
+        <div>
+          <h2>API 请求检查器</h2>
+          <span class="debug-state" id="debugState">等待请求</span>
+        </div>
+        <button class="icon-button" id="closeDebugDrawerButton" type="button" aria-label="关闭">×</button>
+      </header>
+      <div class="drawer-controls">
+        <select id="debugRequestSelect" aria-label="选择历史请求"></select>
+        <button class="button outline-button" id="refreshDebugButton" type="button">刷新</button>
+      </div>
+      <dl class="debug-meta">
+        <div><dt>接口</dt><dd><code id="debugEndpoint">—</code></dd></div>
+        <div><dt>方法</dt><dd><code id="debugMethod">—</code></dd></div>
+        <div><dt>耗时</dt><dd><code id="debugDuration">—</code></dd></div>
+        <div><dt>Request ID</dt><dd><code id="debugProviderRequestId">—</code></dd></div>
+      </dl>
+      <nav class="drawer-tabs" id="debugTabs">
+        <button class="active" data-tab="pipeline" type="button">处理流程</button>
+        <button data-tab="assets" type="button">图片资产</button>
+        <button data-tab="payload" type="button">请求参数</button>
+        <button data-tab="response" type="button">渠道响应</button>
+        <button data-tab="curl" type="button">cURL</button>
+      </nav>
+      <div class="drawer-body">
+        <section class="drawer-tab-panel" data-tab-panel="pipeline">
+          <p class="drawer-empty" id="debugPipelineEmpty">发起一次生成后，这里会逐步展示服务端对图片做了哪些处理，不存在任何不展示的隐藏步骤。</p>
+          <ol class="pipeline-steps hidden" id="debugPipelineSteps"></ol>
+        </section>
+        <section class="drawer-tab-panel hidden debug-assets" data-tab-panel="assets">
+          <p class="drawer-empty" id="debugAssetsEmpty">发起一次生成后，这里会展示实际发送与返回的图片。</p>
+          <figure class="hidden"><div class="debug-image checker"><img id="debugSourceImage" alt="实际发送的原图" /></div><figcaption>source.png · 实际发送的原图</figcaption><a id="debugSourceDownload" target="_blank" rel="noopener">查看大图（新标签页）</a></figure>
+          <figure class="hidden"><div class="debug-image checker mask-checker"><img id="debugMaskImage" alt="实际发送的 mask" /></div><figcaption>mask.png · 透明区域才是编辑区域</figcaption><a id="debugMaskDownload" target="_blank" rel="noopener">查看大图（新标签页）</a></figure>
+          <figure class="hidden"><div class="debug-image checker"><img id="debugReferenceImage" alt="实际发送的参考图" /></div><figcaption>reference.png · 实际发送的参考图</figcaption><a id="debugReferenceDownload" target="_blank" rel="noopener">查看大图（新标签页）</a></figure>
+          <figure class="hidden"><div class="debug-image checker"><img id="debugRawOutputImage" alt="模型原始返回图片" /></div><figcaption>raw-output.png · 模型原始结果（合成前）</figcaption><a id="debugRawOutputDownload" target="_blank" rel="noopener">查看大图（新标签页）</a></figure>
+          <figure class="hidden"><div class="debug-image checker"><img id="debugOutputImage" alt="最终合成图片" /></div><figcaption>output.png · 最终结果</figcaption><a id="debugOutputDownload" target="_blank" rel="noopener">查看大图（新标签页）</a></figure>
+        </section>
+        <section class="drawer-tab-panel hidden" data-tab-panel="payload"><pre id="debugPayload">尚无请求</pre></section>
+        <section class="drawer-tab-panel hidden" data-tab-panel="response"><pre id="debugResponse">尚无响应</pre></section>
+        <section class="drawer-tab-panel hidden" data-tab-panel="curl"><pre id="debugCurl">尚无请求</pre></section>
+      </div>
+      <p class="debug-warning" id="debugWarning">Authorization 已脱敏；调试图片仅保存在当前 Node.js 进程内存中。</p>
+    </aside>
+
+    <dialog class="app-dialog mask-preview-dialog" id="maskPreviewDialog">
+      <div class="dialog-head"><div><p class="dialog-kicker">MASK PREVIEW</p><h2>发送前检查 Mask</h2><p>白色区域是待编辑区，下载文件仍是透明 RGBA Mask。</p></div><button class="dialog-close" id="closeMaskPreviewButton" type="button" aria-label="关闭">×</button></div>
+      <p class="mask-preview-guide"><span class="source-dot"></span>原图内容 = 保留参考 <span class="editable-dot"></span>白色区域 = 待编辑区域</p>
+      <div class="mask-preview-stage"><canvas id="maskPreviewCanvas"></canvas></div>
+      <p class="mask-preview-note">视觉预览与上传文件分离：真实 mask.png 保留原图 RGB，白色预览区域会导出为 alpha=0。</p>
+      <div class="mask-preview-stats" id="maskPreviewStats"></div>
+      <div class="dialog-actions"><button class="button secondary-button" id="downloadMaskButton" type="button">下载 mask.png</button><button class="button primary-button" id="confirmMaskButton" type="button">确认 Mask</button></div>
+    </dialog>
+
+    <dialog class="app-dialog settings-dialog" id="settingsDialog">
+      <div class="dialog-head"><div><p class="dialog-kicker">MODEL SETTINGS</p><h2>选择模型渠道</h2><p>每次生成都会使用这里选择的渠道，API Key 仍只保存在服务端。</p></div><button class="dialog-close" id="closeSettingsButton" type="button" aria-label="关闭">×</button></div>
+      <div class="provider-options" id="providerOptions"><div class="provider-loading">正在读取渠道配置…</div></div>
+      <div class="settings-notice"><strong>切换说明</strong><span>渠道选择保存在当前浏览器中，不会影响其他用户或修改服务端环境变量。</span></div>
+      <div class="dialog-actions"><button class="button secondary-button" id="cancelSettingsButton" type="button">取消</button><button class="button primary-button" id="saveSettingsButton" type="button">保存设置</button></div>
+    </dialog>
+
+    <script type="module" src="/app.js?v=ux-3"></script>
+  </body>
+</html>
